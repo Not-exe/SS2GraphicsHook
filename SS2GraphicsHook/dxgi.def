@@ -1,0 +1,6 @@
+LIBRARY "dxgi"
+
+EXPORTS
+    CreateDXGIFactory=ProxyCreateDXGIFactory
+    CreateDXGIFactory1=ProxyCreateDXGIFactory1
+    CreateDXGIFactory2=ProxyCreateDXGIFactory2
