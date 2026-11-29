@@ -1,0 +1,95 @@
+THIRD-PARTY NOTICES
+
+This mod (dxgi.dll) includes software from the third parties listed below.
+The mod is not affiliated with or endorsed by Nightdive Studios, the System
+Shock rights holders, AMD or NVIDIA. All trademarks belong to their owners.
+
+===============================================================================
+1. AMD FidelityFX Super Resolution 2 (FSR 2)
+===============================================================================
+
+Used for the FSR 2 upscaler, built into dxgi.dll.
+Source: https://github.com/GPUOpen-Effects/FidelityFX-FSR2
+
+Copyright (c) 2023 Advanced Micro Devices, Inc. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+===============================================================================
+1a. AMD FidelityFX SDK: FSR 3.1 upscaler
+===============================================================================
+
+Used for the FSR 3.1 upscaler (shaders and host logic ported to Direct3D 11),
+built into dxgi.dll.
+Source: https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+
+This file is part of the FidelityFX SDK.
+
+Copyright (C) 2026 Advanced Micro Devices, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files(the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions :
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+===============================================================================
+2. NVIDIA DLSS (NVIDIA NGX SDK)
+===============================================================================
+
+Used for the optional DLSS upscaler. The NGX SDK library and related SDK
+integration are incorporated into dxgi.dll. SDK version: DLSS 310.9.1.
+Source: https://github.com/NVIDIA/DLSS
+
+This software contains source code provided by NVIDIA Corporation.
+
+The complete NVIDIA RTX SDKs license supplied with the SDK is reproduced
+without modification in NVIDIA_RTX_SDK_LICENSE.txt. NVIDIA SDK portions are
+subject to that license; the AMD and dlssnr-studio licenses do not replace it.
+
+No NVIDIA runtime DLLs are included in this core-only distribution.
+Ordinary DLSS optionally uses a user-supplied nvngx_dlss.dll. Experimental
+DLSS 5 optionally uses a user-supplied nvngx_dlssnr.dll. The latter is a
+separate component, not part of the bundled NGX SDK library. Obtaining and
+using vendor runtimes is subject to their accompanying terms.
+
+NVIDIA, DLSS and NVIDIA GeForce RTX are trademarks and/or registered
+trademarks of NVIDIA Corporation in the U.S. and other countries.
+
+===============================================================================
+3. DLSS neural-rendering reference integration (dlssnr-studio)
+===============================================================================
+Runtime ABI declarations, resource helpers, driver-core discovery and the
+scoped import compatibility helper are adapted from:
+https://github.com/kks3800/dlssnr-studio
+Copyright (c) 2026, kks3800. BSD 2-Clause License.
+The complete license is included in DLSSNR_REFERENCE_LICENSE.txt.
+The proprietary NVIDIA neural-rendering DLL is user-supplied, not bundled.
+

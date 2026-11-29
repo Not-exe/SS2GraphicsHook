@@ -1,14 +1,7 @@
 #pragma once
 
 #include <d3d11.h>
-#include <cstdint>
 
+// Hooks texture and shader creation on the game's device (timed for the
+// hitch log).
 void HookD3D11Device(ID3D11Device* device);
-
-extern ID3D11Texture2D* g_candidateTexture;
-
-bool DumpCandidateTexture(
-    ID3D11Device* device,
-    ID3D11DeviceContext* context,
-    uint64_t frame
-);

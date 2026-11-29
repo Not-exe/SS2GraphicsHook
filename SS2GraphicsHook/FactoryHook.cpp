@@ -6,17 +6,13 @@
 #include <dxgi1_2.h>
 #include <d3d11.h>
 #include "SwapChainHook.h"
+#include "ContextHook.h"
 #include "HookLogConfig.h"
 #include <fstream>
 #include <sstream>
 #include <string>
 
-
-
-
 void HookDeviceContextEarlyFromDevice(ID3D11Device* device);
-void ProbeImmediateContextVtableIntegrityFromDevice(ID3D11Device* device);
-// Recurring integrity probe must also be called from SwapChainHook.cpp::Present.
 
 // ---------------------------------------------------------
 // Logging
@@ -24,46 +20,31 @@ void ProbeImmediateContextVtableIntegrityFromDevice(ID3D11Device* device);
 
 static void FactoryLog(const std::string& message)
 {
-    if (!SS2HookLoggingEnabled()) return;
-    HMODULE self = nullptr;
+    SS2HookLog(message);
+}
 
-    GetModuleHandleExW(
-        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-        GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        reinterpret_cast<LPCWSTR>(&FactoryLog),
-        &self
-    );
-
-    wchar_t modulePath[MAX_PATH]{};
-
-    GetModuleFileNameW(
-        self,
-        modulePath,
-        MAX_PATH
-    );
-
-    std::wstring path = modulePath;
-
-    size_t slash = path.find_last_of(L"\\/");
-
-    if (slash != std::wstring::npos)
-        path.resize(slash + 1);
-
-    path += L"SS2GraphicsHook.log";
-
-    std::ofstream log(path, std::ios::app);
-
-    if (log)
-        log << message << std::endl;
-
-    OutputDebugStringA(
-        ("[SS2GraphicsHook] " + message + "\n").c_str()
-    );
+// The size the game asked for; 0 means "the window's client area".
+static void SwapChainSize(UINT width, UINT height, HWND window,
+    UINT& outWidth, UINT& outHeight)
+{
+    outWidth = width;
+    outHeight = height;
+    if ((!outWidth || !outHeight) && window)
+    {
+        RECT client{};
+        if (GetClientRect(window, &client))
+        {
+            if (!outWidth) outWidth = UINT(client.right - client.left);
+            if (!outHeight) outHeight = UINT(client.bottom - client.top);
+        }
+    }
 }
 
 static bool InitializeNGXForDevice(
     ID3D11Device* device,
-    const char* reason)
+    const char* reason,
+    UINT outputWidth = 0,
+    UINT outputHeight = 0)
 {
     if (!device)
         return false;
@@ -85,6 +66,16 @@ static bool InitializeNGXForDevice(
 
     config.applicationId =
         0x01337AFFull;
+
+    // Use the game's own output size rather than one typed into the INI.
+    if (outputWidth && outputHeight)
+    {
+        config.outputWidth = outputWidth;
+        config.outputHeight = outputHeight;
+        config.outputFromSwapChain = true;
+        FactoryLog("Game output size " + std::to_string(outputWidth) + "x" +
+            std::to_string(outputHeight) + " from the swap chain");
+    }
 
     const bool ok =
         ss2ngx::Initialize(
@@ -186,10 +177,9 @@ static void InspectSwapChain(IDXGISwapChain* swapChain)
             "SwapChain GetDevice confirms ID3D11Device"
         );
 
-        // One integrity sample at swap-chain inspection time.
-        // The recurring per-Present probe belongs in SwapChainHook.cpp,
-        // where IDXGISwapChain::Present is actually implemented.
-        ProbeImmediateContextVtableIntegrityFromDevice(device);
+        // Install the draw hooks now; SwapChainHook repeats this at every
+        // Present.
+        ContextHookPresentMaintenance(device);
 
         device->Release();
     }
@@ -237,6 +227,22 @@ static void InspectSwapChain(IDXGISwapChain* swapChain)
 }
 
 
+struct SwapChainHookSuspendScope
+{
+    bool active = true;
+    SwapChainHookSuspendScope() { SwapChainSuspendHooks(); }
+    void Finish(IDXGISwapChain* newSwapChain)
+    {
+        if (!active) return;
+        active = false;
+        SwapChainResumeHooks(newSwapChain);
+    }
+    ~SwapChainHookSuspendScope()
+    {
+        if (active) SwapChainResumeHooks(nullptr);
+    }
+};
+
 // ---------------------------------------------------------
 // Legacy CreateSwapChain hook
 // ---------------------------------------------------------
@@ -250,16 +256,51 @@ static HRESULT STDMETHODCALLTYPE HookCreateSwapChain(
     FactoryLog(
         "IDXGIFactory::CreateSwapChain called"
     );
+    SS2HookLogFlush();
 
     if (!g_originalCreateSwapChain)
         return E_FAIL;
 
-    HRESULT hr = g_originalCreateSwapChain(
-        factory,
-        device,
-        desc,
-        swapChain
-    );
+    if (device)
+    {
+        ID3D11Device* preDevice = nullptr;
+        if (SUCCEEDED(device->QueryInterface(__uuidof(ID3D11Device),
+                reinterpret_cast<void**>(&preDevice))) && preDevice)
+        {
+            ContextHookOnDeviceChanging(preDevice);
+            preDevice->Release();
+        }
+    }
+
+    // Variable refresh: a flip-model swap chain (see SwapChainHook.h). If
+    // the changed request fails, the game's own is used.
+    HRESULT hr = E_FAIL;
+    bool upgraded = false;
+    UINT createdFlags = desc ? desc->Flags : 0u;
+    {
+        SwapChainHookSuspendScope suspendSwapChain;
+        if (desc)
+        {
+            DXGI_SWAP_CHAIN_DESC changed = *desc;
+            if (SwapChainPrepareDesc(factory, changed))
+            {
+                hr = g_originalCreateSwapChain(factory, device, &changed, swapChain);
+                upgraded = SUCCEEDED(hr);
+                if (upgraded) createdFlags = changed.Flags;
+                FactoryLog(std::string("[VRR] Flip-model swap chain ") +
+                    (upgraded ? "created" : "refused; using the game's request"));
+            }
+        }
+        if (!upgraded)
+            hr = g_originalCreateSwapChain(
+                factory,
+                device,
+                desc,
+                swapChain
+            );
+        suspendSwapChain.Finish((SUCCEEDED(hr) && swapChain) ? *swapChain : nullptr);
+    }
+    if (SUCCEEDED(hr)) SwapChainCreated(upgraded, createdFlags);
 
     if (device)
     {
@@ -272,9 +313,13 @@ static HRESULT STDMETHODCALLTYPE HookCreateSwapChain(
 
         if (SUCCEEDED(deviceHr) && d3d11Device)
         {
+            UINT width = 0, height = 0;
+            if (desc)
+                SwapChainSize(desc->BufferDesc.Width, desc->BufferDesc.Height,
+                    desc->OutputWindow, width, height);
             InitializeNGXForDevice(
                 d3d11Device,
-                "IDXGIFactory::CreateSwapChain");
+                "IDXGIFactory::CreateSwapChain", width, height);
 
             HookD3D11Device(d3d11Device);
             HookDeviceContextEarlyFromDevice(d3d11Device);
@@ -289,6 +334,7 @@ static HRESULT STDMETHODCALLTYPE HookCreateSwapChain(
         InspectSwapChain(*swapChain);
     }
 
+    SS2HookLogFlush();
     return hr;
 }
 
@@ -313,6 +359,7 @@ static HRESULT STDMETHODCALLTYPE HookCreateSwapChainForHwnd(
     FactoryLog(
         "IDXGIFactory2::CreateSwapChainForHwnd called"
     );
+    SS2HookLogFlush();
 
     if (desc)
     {
@@ -361,15 +408,9 @@ static HRESULT STDMETHODCALLTYPE HookCreateSwapChainForHwnd(
                 "Confirmed device is ID3D11Device"
             );
 
-            InitializeNGXForDevice(
-                d3d11Device,
-                "IDXGIFactory2::CreateSwapChainForHwnd");
-
+            ContextHookOnDeviceChanging(d3d11Device);
             HookD3D11Device(d3d11Device);
-
             d3d11Device->Release();
-
-
         }
         else
         {
@@ -388,16 +429,37 @@ static HRESULT STDMETHODCALLTYPE HookCreateSwapChainForHwnd(
         return E_FAIL;
     }
 
-    HRESULT hr =
-        g_originalCreateSwapChainForHwnd(
-            factory,
-            device,
-            hwnd,
-            desc,
-            fullscreenDesc,
-            restrictToOutput,
-            swapChain
-        );
+    HRESULT hr = E_FAIL;
+    bool upgraded = false;
+    UINT createdFlags = desc ? desc->Flags : 0u;
+    {
+        SwapChainHookSuspendScope suspendSwapChain;
+        if (desc)
+        {
+            DXGI_SWAP_CHAIN_DESC1 changed = *desc;
+            if (SwapChainPrepareDesc1(factory, changed))
+            {
+                hr = g_originalCreateSwapChainForHwnd(factory, device, hwnd,
+                    &changed, fullscreenDesc, restrictToOutput, swapChain);
+                upgraded = SUCCEEDED(hr);
+                if (upgraded) createdFlags = changed.Flags;
+                FactoryLog(std::string("[VRR] Flip-model swap chain ") +
+                    (upgraded ? "created" : "refused; using the game's request"));
+            }
+        }
+        if (!upgraded)
+            hr = g_originalCreateSwapChainForHwnd(
+                factory,
+                device,
+                hwnd,
+                desc,
+                fullscreenDesc,
+                restrictToOutput,
+                swapChain
+            );
+        suspendSwapChain.Finish((SUCCEEDED(hr) && swapChain) ? *swapChain : nullptr);
+    }
+    if (SUCCEEDED(hr)) SwapChainCreated(upgraded, createdFlags);
 
     if (SUCCEEDED(hr) && device)
     {
@@ -410,6 +472,21 @@ static HRESULT STDMETHODCALLTYPE HookCreateSwapChainForHwnd(
             )) &&
             d3dDevice)
         {
+            UINT width = 0, height = 0;
+            if (swapChain && *swapChain)
+            {
+                DXGI_SWAP_CHAIN_DESC actualDesc{};
+                if (SUCCEEDED((*swapChain)->GetDesc(&actualDesc)))
+                {
+                    width = actualDesc.BufferDesc.Width;
+                    height = actualDesc.BufferDesc.Height;
+                }
+            }
+            if ((!width || !height) && desc)
+                SwapChainSize(desc->Width, desc->Height, hwnd, width, height);
+            InitializeNGXForDevice(
+                d3dDevice,
+                "IDXGIFactory2::CreateSwapChainForHwnd", width, height);
             HookDeviceContextEarlyFromDevice(d3dDevice);
             d3dDevice->Release();
         }
@@ -436,71 +513,203 @@ static HRESULT STDMETHODCALLTYPE HookCreateSwapChainForHwnd(
     }
 
     FactoryLog("================================");
+    SS2HookLogFlush();
 
     return hr;
 }
 
 
 // ---------------------------------------------------------
-// Patch helper
+// Patch helper & suspend/resume for factory vtable hooks
 // ---------------------------------------------------------
 
-static bool PatchVtableEntry(
-    void** vtable,
-    size_t index,
-    void* hook,
-    void** original,
-    const char* name)
+namespace
 {
-    void** targetEntry = &vtable[index];
+struct FactorySlotRecord
+{
+    void** vtable;
+    size_t index;
+    void* hook;
+    void** originalPtr;
+    const char* name;
+};
 
-    if (*targetEntry == hook)
-    {
-        FactoryLog(
-            std::string(name) + " already hooked"
-        );
+SRWLOCK g_factoryVtableLock = SRWLOCK_INIT;
+int g_factorySuspendDepth = 0;
 
-        return true;
-    }
+FactorySlotRecord g_factorySlots[] = {
+    { nullptr, 10, reinterpret_cast<void*>(&HookCreateSwapChain),
+      reinterpret_cast<void**>(&g_originalCreateSwapChain),
+      "IDXGIFactory::CreateSwapChain" },
+    { nullptr, 15, reinterpret_cast<void*>(&HookCreateSwapChainForHwnd),
+      reinterpret_cast<void**>(&g_originalCreateSwapChainForHwnd),
+      "IDXGIFactory2::CreateSwapChainForHwnd" },
+};
 
-    if (*original == nullptr)
-        *original = *targetEntry;
-
-    DWORD oldProtect = 0;
-
-    if (!VirtualProtect(
-        targetEntry,
-        sizeof(void*),
-        PAGE_EXECUTE_READWRITE,
-        &oldProtect))
-    {
-        FactoryLog(
-            std::string("VirtualProtect failed for ") +
-            name
-        );
-
+bool IsFactoryAddrInSelfModule(void* addr)
+{
+    if (!addr) return false;
+    HMODULE selfMod = nullptr;
+    HMODULE targetMod = nullptr;
+    if (!GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCWSTR>(&HookFactory), &selfMod) || !selfMod)
         return false;
+    if (!GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCWSTR>(addr), &targetMod))
+        return false;
+    return targetMod == selfMod;
+}
+
+bool WriteFactoryVtableSlot(void** vtable, size_t index, void* value)
+{
+    void** target = &vtable[index];
+    DWORD oldProtect = 0;
+    if (!VirtualProtect(target, sizeof(void*), PAGE_EXECUTE_READWRITE, &oldProtect))
+        return false;
+    InterlockedExchangePointer(target, value);
+    DWORD unused = 0;
+    VirtualProtect(target, sizeof(void*), oldProtect, &unused);
+    return true;
+}
+
+enum class FactoryPatchOutcome : uint8_t
+{
+    None,
+    AlreadyHooked,
+    Installed,
+    SkippedSelf,
+    ProtectFailed,
+};
+
+FactoryPatchOutcome PatchFactorySlotLocked(FactorySlotRecord& slot, void** vt)
+{
+    if (!vt) return FactoryPatchOutcome::None;
+    void* current = vt[slot.index];
+    if (current == slot.hook)
+    {
+        slot.vtable = vt;
+        return FactoryPatchOutcome::AlreadyHooked;
+    }
+    if (IsFactoryAddrInSelfModule(current))
+    {
+        return FactoryPatchOutcome::SkippedSelf;
+    }
+    if (slot.vtable != vt || !*slot.originalPtr || *slot.originalPtr != current)
+    {
+        *slot.originalPtr = current;
+    }
+    if (!WriteFactoryVtableSlot(vt, slot.index, slot.hook))
+    {
+        return FactoryPatchOutcome::ProtectFailed;
+    }
+    slot.vtable = vt;
+    return FactoryPatchOutcome::Installed;
+}
+
+void QueryFactoryVtables(IUnknown* factoryUnknown, void**& outVt1, void**& outVt2)
+{
+    outVt1 = nullptr;
+    outVt2 = nullptr;
+    if (!factoryUnknown) return;
+
+    IDXGIFactory* factory = nullptr;
+    if (SUCCEEDED(factoryUnknown->QueryInterface(
+            __uuidof(IDXGIFactory), reinterpret_cast<void**>(&factory))) && factory)
+    {
+        outVt1 = *reinterpret_cast<void***>(factory);
+        factory->Release();
     }
 
-    InterlockedExchangePointer(
-        targetEntry,
-        hook
-    );
+    IDXGIFactory2* factory2 = nullptr;
+    if (SUCCEEDED(factoryUnknown->QueryInterface(
+            __uuidof(IDXGIFactory2), reinterpret_cast<void**>(&factory2))) && factory2)
+    {
+        outVt2 = *reinterpret_cast<void***>(factory2);
+        factory2->Release();
+    }
+}
 
-    DWORD unused = 0;
+void LogFactoryOutcomes(const FactoryPatchOutcome outcomes[2])
+{
+    for (size_t i = 0; i < 2; ++i)
+    {
+        switch (outcomes[i])
+        {
+        case FactoryPatchOutcome::Installed:
+            FactoryLog(std::string(g_factorySlots[i].name) + " hook installed");
+            break;
+        case FactoryPatchOutcome::AlreadyHooked:
+            FactoryLog(std::string(g_factorySlots[i].name) + " already hooked");
+            break;
+        case FactoryPatchOutcome::ProtectFailed:
+            FactoryLog(std::string("VirtualProtect failed for ") + g_factorySlots[i].name);
+            break;
+        case FactoryPatchOutcome::SkippedSelf:
+            FactoryLog(std::string("[FACTORY] Skipped self-module slot for ") + g_factorySlots[i].name);
+            break;
+        case FactoryPatchOutcome::None:
+        default:
+            break;
+        }
+    }
+}
+} // namespace
 
-    VirtualProtect(
-        targetEntry,
-        sizeof(void*),
-        oldProtect,
-        &unused
-    );
+void FactorySuspendHooks()
+{
+    AcquireSRWLockExclusive(&g_factoryVtableLock);
+    if (g_factorySuspendDepth++ == 0)
+    {
+        for (auto& slot : g_factorySlots)
+        {
+            if (slot.vtable && slot.originalPtr && *slot.originalPtr &&
+                slot.vtable[slot.index] == slot.hook)
+            {
+                WriteFactoryVtableSlot(slot.vtable, slot.index, *slot.originalPtr);
+            }
+        }
+    }
+    ReleaseSRWLockExclusive(&g_factoryVtableLock);
+}
 
-    FactoryLog(
-        std::string(name) + " hook installed"
-    );
+void FactoryResumeHooks(IUnknown* newFactory)
+{
+    void** vt1 = nullptr;
+    void** vt2 = nullptr;
+    if (newFactory)
+        QueryFactoryVtables(newFactory, vt1, vt2);
 
-    return true;
+    FactoryPatchOutcome outcomes[2] = { FactoryPatchOutcome::None, FactoryPatchOutcome::None };
+    bool shouldLog = false;
+
+    AcquireSRWLockExclusive(&g_factoryVtableLock);
+    if (g_factorySuspendDepth > 0)
+        --g_factorySuspendDepth;
+    if (g_factorySuspendDepth == 0)
+    {
+        shouldLog = true;
+        if (newFactory)
+        {
+            if (vt1) outcomes[0] = PatchFactorySlotLocked(g_factorySlots[0], vt1);
+            if (vt2) outcomes[1] = PatchFactorySlotLocked(g_factorySlots[1], vt2);
+        }
+        else
+        {
+            for (size_t i = 0; i < 2; ++i)
+            {
+                if (g_factorySlots[i].vtable)
+                    outcomes[i] = PatchFactorySlotLocked(g_factorySlots[i], g_factorySlots[i].vtable);
+            }
+        }
+    }
+    ReleaseSRWLockExclusive(&g_factoryVtableLock);
+
+    if (shouldLog)
+        LogFactoryOutcomes(outcomes);
 }
 
 
@@ -516,97 +725,23 @@ void HookFactory(IUnknown* factoryUnknown)
         return;
     }
 
+    void** vt1 = nullptr;
+    void** vt2 = nullptr;
+    QueryFactoryVtables(factoryUnknown, vt1, vt2);
 
-    // -----------------------------------------------------
-    // IDXGIFactory legacy hook
-    // -----------------------------------------------------
-    IDXGIFactory* factory = nullptr;
+    if (vt1) FactoryLog("IDXGIFactory interface obtained");
+    if (vt2) FactoryLog("IDXGIFactory2 interface obtained");
+    else FactoryLog("IDXGIFactory2 not available on this factory");
 
-    HRESULT factoryHr =
-        factoryUnknown->QueryInterface(
-            __uuidof(IDXGIFactory),
-            reinterpret_cast<void**>(&factory)
-        );
+    FactoryPatchOutcome outcomes[2] = { FactoryPatchOutcome::None, FactoryPatchOutcome::None };
 
-    if (SUCCEEDED(factoryHr) && factory)
+    AcquireSRWLockExclusive(&g_factoryVtableLock);
+    if (g_factorySuspendDepth == 0)
     {
-        FactoryLog(
-            "IDXGIFactory interface obtained"
-        );
-
-        void** vtable =
-            *reinterpret_cast<void***>(factory);
-
-        constexpr size_t CREATE_SWAP_CHAIN_INDEX = 10;
-
-        PatchVtableEntry(
-            vtable,
-            CREATE_SWAP_CHAIN_INDEX,
-            reinterpret_cast<void*>(
-                &HookCreateSwapChain
-                ),
-            reinterpret_cast<void**>(
-                &g_originalCreateSwapChain
-                ),
-            "IDXGIFactory::CreateSwapChain"
-        );
-
-        factory->Release();
+        if (vt1) outcomes[0] = PatchFactorySlotLocked(g_factorySlots[0], vt1);
+        if (vt2) outcomes[1] = PatchFactorySlotLocked(g_factorySlots[1], vt2);
     }
+    ReleaseSRWLockExclusive(&g_factoryVtableLock);
 
-
-    // -----------------------------------------------------
-    // IDXGIFactory2 hook
-    // -----------------------------------------------------
-
-    IDXGIFactory2* factory2 = nullptr;
-
-    HRESULT factory2Hr =
-        factoryUnknown->QueryInterface(
-            __uuidof(IDXGIFactory2),
-            reinterpret_cast<void**>(&factory2)
-        );
-
-    if (SUCCEEDED(factory2Hr) && factory2)
-    {
-        FactoryLog(
-            "IDXGIFactory2 interface obtained"
-        );
-
-        void** vtable =
-            *reinterpret_cast<void***>(factory2);
-
-        //
-        // IDXGIFactory2 method layout:
-        //
-        // 14 IsWindowedStereoEnabled
-        // 15 CreateSwapChainForHwnd
-        // 16 CreateSwapChainForCoreWindow
-        // ...
-        // 24 CreateSwapChainForComposition
-        //
-
-        constexpr size_t
-            CREATE_SWAP_CHAIN_FOR_HWND_INDEX = 15;
-
-        PatchVtableEntry(
-            vtable,
-            CREATE_SWAP_CHAIN_FOR_HWND_INDEX,
-            reinterpret_cast<void*>(
-                &HookCreateSwapChainForHwnd
-                ),
-            reinterpret_cast<void**>(
-                &g_originalCreateSwapChainForHwnd
-                ),
-            "IDXGIFactory2::CreateSwapChainForHwnd"
-        );
-
-        factory2->Release();
-    }
-    else
-    {
-        FactoryLog(
-            "IDXGIFactory2 not available on this factory"
-        );
-    }
+    LogFactoryOutcomes(outcomes);
 }

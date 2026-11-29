@@ -1,14 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
-    <ProjectConfiguration Include="Debug|Win32">
-      <Configuration>Debug</Configuration>
-      <Platform>Win32</Platform>
-    </ProjectConfiguration>
-    <ProjectConfiguration Include="Release|Win32">
-      <Configuration>Release</Configuration>
-      <Platform>Win32</Platform>
-    </ProjectConfiguration>
     <ProjectConfiguration Include="Debug|x64">
       <Configuration>Debug</Configuration>
       <Platform>x64</Platform>
@@ -26,19 +18,6 @@
     <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
-    <ConfigurationType>DynamicLibrary</ConfigurationType>
-    <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
-    <CharacterSet>Unicode</CharacterSet>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
-    <ConfigurationType>DynamicLibrary</ConfigurationType>
-    <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
-    <WholeProgramOptimization>true</WholeProgramOptimization>
-    <CharacterSet>Unicode</CharacterSet>
-  </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
     <ConfigurationType>DynamicLibrary</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
@@ -57,17 +36,13 @@
   </ImportGroup>
   <ImportGroup Label="Shared">
   </ImportGroup>
-  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-  </ImportGroup>
-  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
-    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-  </ImportGroup>
   <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+    <Import Project="SS2FSR2.props" />
   </ImportGroup>
   <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+    <Import Project="SS2FSR2.props" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
@@ -76,49 +51,15 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <TargetName>dxgi</TargetName>
   </PropertyGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
-    <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
-      <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>WIN32;_DEBUG;SS2GRAPHICSHOOK_EXPORTS;_WINDOWS;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <ConformanceMode>true</ConformanceMode>
-      <PrecompiledHeader>Use</PrecompiledHeader>
-      <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-    </ClCompile>
-    <Link>
-      <SubSystem>Windows</SubSystem>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
-      <EnableUAC>false</EnableUAC>
-      <ModuleDefinitionFile>Source.def</ModuleDefinitionFile>
-    </Link>
-  </ItemDefinitionGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
-    <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
-      <FunctionLevelLinking>true</FunctionLevelLinking>
-      <IntrinsicFunctions>true</IntrinsicFunctions>
-      <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>WIN32;NDEBUG;SS2GRAPHICSHOOK_EXPORTS;_WINDOWS;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <ConformanceMode>true</ConformanceMode>
-      <PrecompiledHeader>Use</PrecompiledHeader>
-      <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-    </ClCompile>
-    <Link>
-      <SubSystem>Windows</SubSystem>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
-      <EnableUAC>false</EnableUAC>
-      <ModuleDefinitionFile>Source.def</ModuleDefinitionFile>
-    </Link>
-  </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;SS2GRAPHICSHOOK_EXPORTS;_WINDOWS;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
-      <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>C:\SDK\DLSS-310.9.1\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)DLSS-310.9.1\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
     </ClCompile>
     <Link>
@@ -126,8 +67,8 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <EnableUAC>false</EnableUAC>
       <ModuleDefinitionFile>$(ProjectDir)dxgi.def</ModuleDefinitionFile>
-      <AdditionalLibraryDirectories>C:\SDK\DLSS-310.9.1\lib\Windows_x86_64\x64%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <AdditionalDependencies>$(CoreLibraryDependencies);%(AdditionalDependencies);</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(ProjectDir)third_party\FSR2\bin\ffx_fsr2_api;$(ProjectDir)DLSS-310.9.1\lib\Windows_x86_64\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -138,70 +79,111 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;SS2GRAPHICSHOOK_EXPORTS;_WINDOWS;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
-      <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>C:\SDK\DLSS-310.9.1\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)DLSS-310.9.1\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
       <EnableUAC>false</EnableUAC>
       <ModuleDefinitionFile>$(ProjectDir)dxgi.def</ModuleDefinitionFile>
-      <AdditionalLibraryDirectories>C:\SDK\DLSS-310.9.1\lib\Windows_x86_64\x64%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <AdditionalDependencies>$(CoreLibraryDependencies);%(AdditionalDependencies);</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(ProjectDir)third_party\FSR2\bin\ffx_fsr2_api;$(ProjectDir)DLSS-310.9.1\lib\Windows_x86_64\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="ActorMeshProfiles.h" />
-    <ClInclude Include="ActorOffscreenPoseProbe.h" />
+    <ClInclude Include="ActorMotionBlur.h" />
     <ClInclude Include="ActorRoomLightAdapter.h" />
-    <ClInclude Include="AnimatedDrawProbe.h" />
-    <ClInclude Include="bend_sss_cpu.h" />
-    <ClInclude Include="bend_sss_gpu.h" />
+    <ClInclude Include="ActorVelocity.h" />
+    <ClInclude Include="ContextHook.h" />
     <ClInclude Include="ContextHookExports.h" />
+    <ClInclude Include="DarkMissionLights.h" />
     <ClInclude Include="Debanding.h" />
     <ClInclude Include="DeviceHook.h" />
-    <ClInclude Include="DrawIsolationProbe.h" />
-    <ClInclude Include="framework.h" />
     <ClInclude Include="FactoryHook.h" />
-    <ClInclude Include="ContextHook.h" />
+    <ClInclude Include="framework.h" />
     <ClInclude Include="HookLogConfig.h" />
-    <ClInclude Include="HybridDynamicShadows.h" />
+    <ClInclude Include="ItemScreenShadows.h" />
     <ClInclude Include="KexActorDrawIndex.h" />
+    <ClInclude Include="KexAnimLights.h" />
+    <ClInclude Include="KexMaterialGlow.h" />
     <ClInclude Include="KexMutantDrawLights.h" />
-    <ClInclude Include="KexObjectLightPathProbe.h" />
-    <ClInclude Include="MutantLightProbe.h" />
     <ClInclude Include="MutantScreenShadows.h" />
     <ClInclude Include="MuzzleFlashPulse.h" />
     <ClInclude Include="MuzzleFlashShadows.h" />
-    <ClInclude Include="ObjectIsolationProbe.h" />
-    <ClInclude Include="PPMCaptureConfig.h" />
-    <ClInclude Include="ScreenSpaceGI.h" />
-    <ClInclude Include="ShaderLightProbe.h" />
-    <ClInclude Include="SS2NGXDLSSBridge.h" />
-    <ClInclude Include="SwapChainHook.h" />
+    <ClInclude Include="ObjectBounds.h" />
     <ClInclude Include="Proxy.h" />
+    <ClInclude Include="ScreenSpaceGI.h" />
+    <ClInclude Include="SettingsOverlay.h" />
+    <ClInclude Include="SmokeVolume.h" />
+    <ClInclude Include="SS2FSR2Backend.h" />
+    <ClInclude Include="SS2FSR2Math.h" />
+    <ClInclude Include="SS2FSR3Upscaler.inl" />
+    <ClInclude Include="SS2NGXDLSSBridge.h" />
+    <ClInclude Include="SS2NeuralRendering.h" />
+    <ClInclude Include="SurfaceDecalModels.h" />
+    <ClInclude Include="SwapChainHook.h" />
+    <ClInclude Include="TranslucentLayer.h" />
+    <ClInclude Include="VolumetricLight.h" />
+    <ClInclude Include="WaterRefraction.h" />
+    <ClInclude Include="ContextHook\Common.inl" />
+    <ClInclude Include="ContextHook\HookTypes.inl" />
+    <ClInclude Include="ContextHook\StallSampler.inl" />
+    <ClInclude Include="ContextHook\Profiling.inl" />
+    <ClInclude Include="ContextHook\WorldResources.inl" />
+    <ClInclude Include="ContextHook\RenderSizeWorld.inl" />
+    <ClInclude Include="ContextHook\TextureFiltering.inl" />
+    <ClInclude Include="ContextHook\Camera.inl" />
+    <ClInclude Include="ContextHook\CameraMotion.inl" />
+    <ClInclude Include="ContextHook\Shaders.inl" />
+    <ClInclude Include="ContextHook\LightmapFilter.inl" />
+    <ClInclude Include="ContextHook\MissionLights.inl" />
+    <ClInclude Include="ContextHook\NativeDepth.inl" />
+    <ClInclude Include="ContextHook\NativeScreenPhase.inl" />
+    <ClInclude Include="ContextHook\Viewmodel.inl" />
+    <ClInclude Include="ContextHook\NativeDepthReplay.inl" />
+    <ClInclude Include="ContextHook\Bloom.inl" />
+    <ClInclude Include="ContextHook\CharacterShadows.inl" />
+    <ClInclude Include="ContextHook\CreatureCapture.inl" />
+    <ClInclude Include="ContextHook\ItemShadows.inl" />
+    <ClInclude Include="ContextHook\WorldObservers.inl" />
+    <ClInclude Include="ContextHook\GlobalIllumination.inl" />
+    <ClInclude Include="ContextHook\MuzzleFlash.inl" />
+    <ClInclude Include="ContextHook\MotionBlur.inl" />
+    <ClInclude Include="ContextHook\Translucency.inl" />
+    <ClInclude Include="ContextHook\Smoke.inl" />
+    <ClInclude Include="ContextHook\Water.inl" />
+    <ClInclude Include="ContextHook\WetSurfaces.inl" />
+    <ClInclude Include="ContextHook\UpscalerGuides.inl" />
+    <ClInclude Include="ContextHook\Volumetric.inl" />
+    <ClInclude Include="ContextHook\Present.inl" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="ContextHook.cpp" />
     <ClCompile Include="DeviceHook.cpp" />
     <ClCompile Include="dllmain.cpp" />
-    <ClCompile Include="SS2NGXDLSSBridge.cpp" />
-    <ClCompile Include="Proxy.cpp" />
     <ClCompile Include="DxgiExports.cpp" />
     <ClCompile Include="FactoryHook.cpp" />
+    <ClCompile Include="Proxy.cpp" />
+    <ClCompile Include="SS2FSR2Backend.cpp" />
+    <ClCompile Include="SS2NGXDLSSBridge.cpp" />
+    <ClCompile Include="SS2NeuralRendering.cpp" />
     <ClCompile Include="SwapChainHook.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="dxgi.def" />
-    <None Include="ENGINE_LIGHT_BRIDGE.md" />
-  </ItemGroup>
-  <ItemGroup>
-    <Text Include="HYBRID_CASTER_ADAPTER_EXAMPLE.cpp.txt" />
-    <Text Include="SHA256SUMS.txt" />
+    <None Include="SS2FSR2.props" />
+    <None Include="SS2DLSS.ini" />
+    <None Include="README.md" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
+  <Target Name="SS2CheckDLSSSDK" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(ProjectDir)DLSS-310.9.1\include\nvsdk_ngx.h') Or !Exists('$(ProjectDir)DLSS-310.9.1\lib\Windows_x86_64\x64\nvsdk_ngx_d.lib')"
+           Text="NVIDIA DLSS 310.9.1 SDK is missing. Download it from https://github.com/NVIDIA/DLSS/releases and extract it to $(ProjectDir)DLSS-310.9.1\ so include\nvsdk_ngx.h and lib\Windows_x86_64\x64\nvsdk_ngx_d.lib exist. See README.md for build instructions." />
+  </Target>
 </Project>

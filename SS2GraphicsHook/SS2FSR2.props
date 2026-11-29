@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <SS2FSR2Root>$(MSBuildThisFileDirectory)</SS2FSR2Root>
+    <SS2FSR2Suffix></SS2FSR2Suffix>
+    <SS2FSR2Suffix Condition="'$(Configuration)'=='Debug'">d</SS2FSR2Suffix>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(SS2FSR2Root);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <AdditionalLibraryDirectories>$(SS2FSR2Root)third_party\FSR2\bin\ffx_fsr2_api;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>ffx_fsr2_api_x64$(SS2FSR2Suffix).lib;ffx_fsr2_api_dx11_x64$(SS2FSR2Suffix).lib;d3dcompiler.lib;dxguid.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <Target Name="SS2CheckFSR2Libraries" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(SS2FSR2Root)third_party\FSR2\bin\ffx_fsr2_api\ffx_fsr2_api_x64$(SS2FSR2Suffix).lib')"
+           Text="FSR2 core library is missing. Run BuildFSR2.cmd $(Configuration) from the directory containing SS2FSR2.props; see README.md for CRT selection." />
+    <Error Condition="!Exists('$(SS2FSR2Root)third_party\FSR2\bin\ffx_fsr2_api\ffx_fsr2_api_dx11_x64$(SS2FSR2Suffix).lib')"
+           Text="FSR2 DX11 backend library is missing. Run BuildFSR2.cmd $(Configuration); if it fails, inspect its compiler output before building SS2GraphicsHook." />
+  </Target>
+</Project>

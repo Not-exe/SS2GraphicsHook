@@ -1,8 +1,15 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "SS2NGXDLSSBridge.h"
 #include "ContextHookExports.h"
 #include "HookLogConfig.h"
+#include "SS2FSR2Backend.h"
+#include "SS2FSR2Math.h"
+#include "SS2NeuralRendering.h"
+#include <cmath>
+#include <cwchar>
 
-#define NOMINMAX
 #include <Windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
@@ -13,6 +20,8 @@
 #include <nvsdk_ngx_helpers.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cctype>
 #include <cwctype>
 #include <cstdint>
 #include <cstring>
@@ -22,6 +31,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #pragma comment(lib, "nvsdk_ngx_d.lib")
 
@@ -31,46 +41,9 @@ static_assert(
 
 namespace
 {
-    std::mutex g_logMutex;
-
     void NGXLog(const std::string& message)
     {
-        if (!SS2HookLoggingEnabled()) return;
-        std::lock_guard<std::mutex> lock(g_logMutex);
-
-        HMODULE self = nullptr;
-        GetModuleHandleExW(
-            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            reinterpret_cast<LPCWSTR>(&NGXLog),
-            &self);
-
-        wchar_t modulePath[MAX_PATH]{};
-        GetModuleFileNameW(
-            self,
-            modulePath,
-            MAX_PATH);
-
-        std::wstring logPath = modulePath;
-        const size_t slash =
-            logPath.find_last_of(L"\\/");
-
-        if (slash != std::wstring::npos)
-            logPath.resize(slash + 1);
-        else
-            logPath.clear();
-
-        logPath += L"SS2GraphicsHook.log";
-
-        std::ofstream log(
-            logPath,
-            std::ios::app);
-
-        if (log.is_open())
-            log << "[NGX] " << message << '\n';
-
-        OutputDebugStringA(
-            ("[NGX] " + message + "\n").c_str());
+        SS2HookLog("[UPSCALING] " + message);
     }
 
     bool NGXSuccess(
@@ -269,40 +242,87 @@ namespace
         }
 
         static const char kDefaultIni[] =
-            "; System Shock 2 NGX/DLSS configuration\r\n"
-            "; Generated automatically beside dxgi.dll.\r\n"
-            "; Edit this file, save it, then restart the game.\r\n"
-            "; Width/Height should match the game's output resolution.\r\n"
+            "; SS2GraphicsHook. Place beside dxgi.dll. Restart after changes.\r\n"
+            "; Actor mesh profiles and advanced tuning are built into the code.\r\n"
             "\r\n"
             "[Display]\r\n"
-            "Width=2560\r\n"
-            "Height=1440\r\n"
+            "; Detected from the game automatically. Enter numbers only if\r\n"
+            "; detection fails (the hook log says which size it used).\r\n"
+            "Width=Auto\r\n"
+            "Height=Auto\r\n"
+            "; G-Sync / FreeSync flip-model swap chain (restart to change).\r\n"
+            "VRR=0\r\n"
+            "; 0 = automatic, 1 = on, 2 = off.\r\n"
+            "VSync=0\r\n"
             "\r\n"
-            "[DLSS]\r\n"
-            "; Valid: Native, DLAA, Quality, Balanced, Performance, UltraPerformance\r\n"
+            "[Upscaling]\r\n"
+            "; DLSS, FSR3 (AMD FSR 3.1) or FSR2 (the older FSR 2.2).\r\n"
+            "; Mode applies to the selected backend.\r\n"
+            "Backend=FSR3\r\n"
+            "; NativeAA, Quality, Balanced, Performance, UltraPerformance, Native\r\n"
+            "; NativeAA = full-resolution temporal AA. Native = no temporal upscaling.\r\n"
             "Mode=Quality\r\n"
+            "; FSR sharpening only: 0=off, 1=maximum.\r\n"
+            "Sharpness=0.2\r\n"
+            "; Automatic negative mip-LOD bias for DLSS/FSR render scale (1=on, 0=off).\r\n"
+            "AutoMipBias=1\r\n"
+            "MipBiasOffset=0.0\r\n"
+            "; Forced anisotropic filtering on world textures (0=game, 2/4/8/16).\r\n"
+            "AnisotropicFiltering=16\r\n"
             "\r\n"
-            "[DLSS.Features]\r\n"
-            "; Safe feature switches supported by the current renderer path.\r\n"
-            "AutoExposure=true\r\n"
-            "LowResolutionMotionVectors=true\r\n"
+            "[ActorShadows]\r\n"
+            "Enabled=1\r\n"
+            "; 256, 512, 1024, 2048. Higher resolution uses more GPU memory/work.\r\n"
+            "ShadowMapResolution=1024\r\n"
+            "Strength=0.82\r\n"
+            "; Maximum cast distance in world units.\r\n"
+            "MaxDistance=48.0\r\n"
             "\r\n"
             "[ScreenSpaceGI]\r\n"
-            "; Optional one-bounce diffuse lighting from visible surfaces.\r\n"
-            "; 0=off, 1=on; details and tuning in the bundled SS2DLSS.ini.\r\n"
+            "; Experimental.\r\n"
             "Enabled=0\r\n"
-            "Strength=0.16\r\n"
-            "MaxDistance=3.0\r\n"
-            "Thickness=0.18\r\n"
-            "NormalBias=0.08\r\n"
-            "MaxRadiance=0.85\r\n"
-            "Rays=4\r\n"
-            "Steps=8\r\n"
-            "; DebugView: 0=off, 1=bounce, 2=depth, 3=ray hits.\r\n"
-            "DebugView=0\r\n"
+            "Strength=0.35\r\n"
+            "; Cost rises with rays, steps and bounces; 1-4 rays is the useful range.\r\n"
+            "Rays=2\r\n"
+            "Steps=32\r\n"
+            "Bounces=2\r\n"
+            "; Rays the screen cannot answer are traced through the level's rooms.\r\n"
+            "LevelTrace=1\r\n"
+            "LevelRays=1\r\n"
+            "\r\n"
+            "[Debanding]\r\n"
+            "Enabled=0\r\n"
+            "Strength=0.60\r\n"
+            "\r\n"
+            "[Water]\r\n"
+            "Enabled=1\r\n"
+            "LogSurfaces=0\r\n"
+            "SharedCapture=1\r\n"
+            "\r\n"
+            "[Smoke]\r\n"
+            "Enabled=0\r\n"
+            "\r\n"
+            "[Translucency]\r\n"
+            "Enabled=1\r\n"
+            "Glass=1\r\n"
+            "\r\n"
+            "[VolumetricLight]\r\n"
+            "Enabled=0\r\n"
+            "\r\n"
+            "[MuzzleFlashShadows]\r\n"
+            "Enabled=0\r\n"
+            "\r\n"
+            "[CorridorSpecular]\r\n"
+            "Enabled=1\r\n"
+            "DynamicSpecular=0.85\r\n"
+            "CorridorSheen=0.35\r\n"
+            "Shininess=32.0\r\n"
             "\r\n"
             "[Logging]\r\n"
-            "SS2GraphicsHook=0\r\n";
+            "; Enable temporarily for troubleshooting.\r\n"
+            "SS2GraphicsHook=0\r\n"
+            "HitchLog=0\r\n"
+            "GpuProfile=0\r\n";
 
         const size_t bytes =
             fwrite(
@@ -354,6 +374,40 @@ namespace
         GetPrivateProfileStringW(section, key, fallback, value,
             static_cast<DWORD>(_countof(value)), path.c_str());
         return value;
+    }
+
+    const char* GetRenderPresetName(uint32_t preset)
+    {
+        switch (preset)
+        {
+        case 6: return "F";
+        case 10: return "J";
+        case 11: return "K";
+        case 12: return "L";
+        case 13: return "M";
+        default: return "Default";
+        }
+    }
+
+    bool IsValidRenderPreset(uint32_t preset)
+    {
+        // F (6) is the last CNN model: far cheaper than the transformers,
+        // with more ghosting. Newer DLLs that dropped it use their default.
+        return preset == 0 || preset == 6 || (preset >= 10 && preset <= 13);
+    }
+
+    void ApplyRenderPreset(NVSDK_NGX_Parameter* params, uint32_t preset)
+    {
+        // Default leaves the new parameter object untouched so NGX chooses.
+        // Numeric IDs avoid depending on newer enum names in older SDK headers.
+        // The runtime DLL must still support the requested preset.
+        if (preset == 0) return;
+        const unsigned int hint = static_cast<unsigned int>(preset);
+        params->Set(NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_DLAA, hint);
+        params->Set(NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Quality, hint);
+        params->Set(NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Balanced, hint);
+        params->Set(NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Performance, hint);
+        params->Set(NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_UltraPerformance, hint);
     }
 
     NVSDK_NGX_PerfQuality_Value GetNGXMode(ss2ngx::DLSSMode mode)
@@ -426,6 +480,7 @@ namespace
 
     void ReleaseFeature()
     {
+        ss2fsr2::Shutdown();
         if (g_state.featureHandle)
         {
             NVSDK_NGX_Result result =
@@ -487,7 +542,7 @@ namespace
                 result,
                 "Get(SuperSampling_Available)");
             return false;
-        }  
+        }
 
         g_state.dlssAvailable =
             available != 0;
@@ -1395,7 +1450,7 @@ void CSMain(uint3 dispatchId : SV_DispatchThreadID)
         ID3D11DeviceContext* context,
         uint64_t cameraFrame)
     {
-        if (!context ||
+        if (!SS2HookLoggingEnabled() || !context ||
             !g_state.device ||
             !g_state.outputTexture)
         {
@@ -1613,25 +1668,48 @@ namespace ss2ngx
         const bool iniAvailable =
             EnsureDefaultIniExists(path);
 
+        // The game's own swap chain size is used when it is known. The INI
+        // [Display] Width/Height ("Auto" by default) are only a fallback.
+        const bool detected = config.outputFromSwapChain &&
+            config.outputWidth >= 640 && config.outputWidth <= 16384 &&
+            config.outputHeight >= 480 && config.outputHeight <= 16384;
         const int width = GetPrivateProfileIntW(
-            L"Display", L"Width", static_cast<int>(config.outputWidth), path.c_str());
+            L"Display", L"Width", 0, path.c_str());
         const int height = GetPrivateProfileIntW(
-            L"Display", L"Height", static_cast<int>(config.outputHeight), path.c_str());
-        if (width >= 640 && width <= 16384 && height >= 480 && height <= 16384)
+            L"Display", L"Height", 0, path.c_str());
+        const bool iniValid = width >= 640 && width <= 16384 &&
+            height >= 480 && height <= 16384;
+        if (detected)
+        {
+            std::ostringstream ss;
+            ss << "Output resolution detected from the game: "
+               << config.outputWidth << "x" << config.outputHeight;
+            if (iniValid && (uint32_t(width) != config.outputWidth ||
+                    uint32_t(height) != config.outputHeight))
+                ss << " (INI [Display] " << width << "x" << height
+                   << " ignored)";
+            NGXLog(ss.str());
+        }
+        else if (iniValid)
         {
             config.outputWidth = static_cast<uint32_t>(width);
             config.outputHeight = static_cast<uint32_t>(height);
+            NGXLog("Output resolution from INI [Display]: " +
+                std::to_string(width) + "x" + std::to_string(height));
         }
         else
         {
-            NGXLog("INI resolution rejected; valid range is 640x480 through 16384x16384.");
+            NGXLog("Output resolution could not be detected and INI [Display] "
+                "has no valid size; using " + std::to_string(config.outputWidth) +
+                "x" + std::to_string(config.outputHeight) + ".");
         }
 
-        std::wstring mode = ReadIniText(L"DLSS", L"Mode", L"Quality", path);
+        const std::wstring sharedMode = ReadIniText(L"Upscaling", L"Mode", L"", path);
+        std::wstring mode = sharedMode.empty() ? ReadIniText(L"DLSS", L"Mode", L"Quality", path) : sharedMode;
         std::transform(mode.begin(), mode.end(), mode.begin(),
             [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
         if (mode == L"native" || mode == L"off") config.mode = DLSSMode::Native;
-        else if (mode == L"dlaa") config.mode = DLSSMode::DLAA;
+        else if (mode == L"dlaa" || mode == L"nativeaa") config.mode = DLSSMode::DLAA;
         else if (mode == L"balanced") config.mode = DLSSMode::Balanced;
         else if (mode == L"performance") config.mode = DLSSMode::Performance;
         else if (mode == L"ultraperformance" || mode == L"ultra_performance")
@@ -1643,14 +1721,90 @@ namespace ss2ngx
             NGXLog("INI DLSS Mode rejected; using Quality.");
         }
 
+        if (!IsValidRenderPreset(config.renderPreset))
+        {
+            config.renderPreset = 0;
+            NGXLog("Config render preset rejected; using Default.");
+        }
+        std::wstring preset = ReadIniText(L"DLSS", L"RenderPreset", L"", path);
+        std::transform(preset.begin(), preset.end(), preset.begin(),
+            [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+        const size_t presetBegin = preset.find_first_not_of(L" \t\r\n");
+        if (presetBegin == std::wstring::npos) preset.clear();
+        else preset = preset.substr(presetBegin,
+            preset.find_last_not_of(L" \t\r\n") - presetBegin + 1);
+        if (preset.empty()) {} // Missing key retains the supplied default.
+        else if (preset == L"default" || preset == L"0") config.renderPreset = 0;
+        else if (preset == L"f" || preset == L"6") config.renderPreset = 6;
+        else if (preset == L"j" || preset == L"10") config.renderPreset = 10;
+        else if (preset == L"k" || preset == L"11") config.renderPreset = 11;
+        else if (preset == L"l" || preset == L"12") config.renderPreset = 12;
+        else if (preset == L"m" || preset == L"13") config.renderPreset = 13;
+        else
+        {
+            NGXLog(std::string("INI DLSS RenderPreset rejected; retaining ") +
+                GetRenderPresetName(config.renderPreset) + ". Valid: Default, F, J, K, L, M.");
+        }
+
+        std::wstring backend = ReadIniText(L"Upscaling", L"Backend", L"FSR3", path);
+        std::transform(backend.begin(), backend.end(), backend.begin(),
+            [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+        config.fsrVersion = 3;
+        if (backend == L"fsr2") { config.backend = UpscalerBackend::FSR2; config.fsrVersion = 2; }
+        else if (backend == L"fsr3" || backend == L"fsr" || backend == L"fsr3.1")
+            config.backend = UpscalerBackend::FSR2;
+        else if (backend == L"dlss") config.backend = UpscalerBackend::DLSS;
+        else { config.backend = UpscalerBackend::FSR2; NGXLog("Invalid Upscaling Backend; using FSR3."); }
+        if (config.backend == UpscalerBackend::FSR2)
+        {
+            std::wstring fsrMode = sharedMode.empty() ? ReadIniText(L"FSR2", L"Mode", L"Quality", path) : sharedMode;
+            std::transform(fsrMode.begin(), fsrMode.end(), fsrMode.begin(),
+                [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+            if (fsrMode == L"nativeaa" || fsrMode == L"dlaa") config.mode = DLSSMode::DLAA;
+            else if (fsrMode == L"balanced") config.mode = DLSSMode::Balanced;
+            else if (fsrMode == L"performance") config.mode = DLSSMode::Performance;
+            else if (fsrMode == L"ultraperformance") config.mode = DLSSMode::UltraPerformance;
+            else if (fsrMode == L"native" || fsrMode == L"off") config.mode = DLSSMode::Native;
+            else
+            {
+                config.mode = DLSSMode::Quality;
+                if (fsrMode != L"quality") NGXLog("Invalid FSR2 Mode; using Quality.");
+            }
+            const auto readFloat = [&](const wchar_t* key, const wchar_t* fallback,
+                float low, float high, float defaultValue) {
+                std::wstring text = ReadIniText(L"FSR2", key, fallback, path);
+                if (std::wcscmp(key, L"Sharpness") == 0)
+                    text = ReadIniText(L"Upscaling", key, text.c_str(), path);
+                wchar_t* end = nullptr;
+                const float value = std::wcstof(text.c_str(), &end);
+                while (end && std::iswspace(*end)) ++end;
+                return end != text.c_str() && end && !*end && std::isfinite(value)
+                    ? (std::max)(low, (std::min)(high, value)) : defaultValue;
+            };
+            config.fsr2Sharpness = readFloat(L"Sharpness", L"0.2", 0.0f, 1.0f, 0.2f);
+            config.fsr2ViewSpaceToMeters = readFloat(L"ViewSpaceToMeters", L"1.0", 0.001f, 1000.0f, 1.0f);
+        }
+
         config.useDLAA = config.mode == DLSSMode::DLAA;
         config.forceQualityValidation = config.mode != DLSSMode::DLAA;
+        // Off unless the INI asks: SS2 hands over a final 8-bit image with no
+        // eye adaptation, so DLSS has no exposure to estimate.
         config.autoExposure = ParseIniBool(
-            ReadIniText(L"DLSS.Features", L"AutoExposure", L"true", path),
-            config.autoExposure);
+            ReadIniText(L"DLSS.Features", L"AutoExposure", L"false", path),
+            false);
         config.lowResolutionMotionVectors = ParseIniBool(
             ReadIniText(L"DLSS.Features", L"LowResolutionMotionVectors", L"true", path),
             config.lowResolutionMotionVectors);
+        if (config.backend == UpscalerBackend::FSR2)
+        {
+            const std::wstring fsrAutoExposure =
+                ReadIniText(L"FSR2", L"AutoExposure", L"", path);
+            if (!fsrAutoExposure.empty())
+                config.autoExposure = ParseIniBool(fsrAutoExposure, config.autoExposure);
+            config.lowResolutionMotionVectors = true;
+            config.fsr2ProjectionJitter = ParseIniBool(
+                ReadIniText(L"DLSS.Features", L"ProjectionJitter", L"true", path), true);
+        }
         std::ostringstream ss;
         ss << "Loaded SS2DLSS.ini Path=";
         const int utf8Bytes = WideCharToMultiByte(CP_UTF8, 0,
@@ -1667,7 +1821,10 @@ namespace ss2ngx
         ss << utf8Path
            << " Source=" << (iniAvailable ? "File" : "Defaults")
            << " Output=" << config.outputWidth << "x" << config.outputHeight
+           << " Backend=" << (config.backend == UpscalerBackend::FSR2 ?
+                (config.fsrVersion >= 3 ? "FSR3" : "FSR2") : "DLSS")
            << " Mode=" << GetModeName(config.mode)
+           << " RenderPresetHint=" << GetRenderPresetName(config.renderPreset)
            << " AutoExposure=" << (config.autoExposure ? 1 : 0)
            << " MVLowRes=" << (config.lowResolutionMotionVectors ? 1 : 0);
         NGXLog(ss.str());
@@ -1699,8 +1856,23 @@ namespace ss2ngx
         return g_state.config.mode;
     }
 
+    UpscalerBackend GetUpscalerBackend() { return g_state.config.backend; }
+
     const char* GetActiveModeName()
     {
+        if (g_state.config.backend == UpscalerBackend::FSR2)
+        {
+            const bool v3 = g_state.config.fsrVersion >= 3;
+            switch (g_state.config.mode)
+            {
+            case DLSSMode::DLAA: return v3 ? "FSR 3.1 NativeAA" : "FSR 2.2 NativeAA";
+            case DLSSMode::Quality: return v3 ? "FSR 3.1 Quality" : "FSR 2.2 Quality";
+            case DLSSMode::Balanced: return v3 ? "FSR 3.1 Balanced" : "FSR 2.2 Balanced";
+            case DLSSMode::Performance: return v3 ? "FSR 3.1 Performance" : "FSR 2.2 Performance";
+            case DLSSMode::UltraPerformance: return v3 ? "FSR 3.1 UltraPerformance" : "FSR 2.2 UltraPerformance";
+            default: return "Native";
+            }
+        }
         return GetModeName(
             g_state.config.mode);
     }
@@ -1708,6 +1880,15 @@ namespace ss2ngx
     void LogActiveSettings(
         const char* reason)
     {
+        if (g_state.config.backend == UpscalerBackend::FSR2)
+        {
+            NGXLog(std::string("ACTIVE FSR SETTINGS Reason=") + (reason ? reason : "unspecified") +
+                " Mode=" + GetActiveModeName() + " Render=" + std::to_string(g_state.renderWidth) +
+                "x" + std::to_string(g_state.renderHeight) + " Output=" +
+                std::to_string(g_state.config.outputWidth) + "x" + std::to_string(g_state.config.outputHeight) +
+                " Sharpness=" + std::to_string(g_state.config.fsr2Sharpness) + " Backend=NativeDX11");
+            return;
+        }
         int flags =
             NVSDK_NGX_DLSS_Feature_Flags_None;
 
@@ -1734,6 +1915,7 @@ namespace ss2ngx
                 (g_state.featureReady ? 1 : 0))
             << " WorldHandoffReady=" << (g_state.featureReady ? 1 : 0)
             << " Mode=" << GetModeName(g_state.config.mode)
+            << " RenderPresetHint=" << GetRenderPresetName(g_state.config.renderPreset)
             << " PerfQuality="
             << (g_state.config.mode == ss2ngx::DLSSMode::Native ? -1 :
                 static_cast<int>(GetNGXMode(g_state.config.mode)))
@@ -1763,7 +1945,29 @@ namespace ss2ngx
         NGXLog(ss.str());
     }
 
-    bool Initialize(
+    // NGX runtime messages (all of them at first, then warnings and errors).
+    static void NVSDK_CONV NGXRuntimeLog(const char* message,
+        NVSDK_NGX_Logging_Level, NVSDK_NGX_Feature source)
+    {
+        static std::atomic<unsigned> count{ 0 };
+        if (!message) return;
+        const unsigned n = ++count;
+        std::string text(message);
+        while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+        std::string lower = text;
+        for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const bool important = lower.find("error") != std::string::npos ||
+            lower.find("warn") != std::string::npos || lower.find("fail") != std::string::npos ||
+            lower.find("missing") != std::string::npos || lower.find("invalid") != std::string::npos ||
+            lower.find("null") != std::string::npos;
+        if (n > 400 && !(important && n < 4000)) return;
+        SS2HookLog("[NGX] [" + std::to_string(static_cast<int>(source)) + "] " + text);
+    }
+
+    // Set once DLSS has failed to start on this PC; FSR 2 is used from then on.
+    static bool s_dlssFallback = false;
+
+    static bool InitializeBackend(
         ID3D11Device* device,
         ID3D11DeviceContext* immediateContext,
         const Config& config)
@@ -1782,6 +1986,14 @@ namespace ss2ngx
                 g_state.immediateContext ==
                     immediateContext)
             {
+                if (config.outputFromSwapChain &&
+                    config.outputWidth >= 640 && config.outputWidth <= 16384 &&
+                    config.outputHeight >= 480 && config.outputHeight <= 16384 &&
+                    (config.outputWidth != g_state.config.outputWidth ||
+                     config.outputHeight != g_state.config.outputHeight))
+                {
+                    return Resize(config.outputWidth, config.outputHeight);
+                }
                 return true;
             }
 
@@ -1791,6 +2003,8 @@ namespace ss2ngx
         }
 
         g_state.config = LoadConfigFromIni(config);
+        if (s_dlssFallback && g_state.config.backend == UpscalerBackend::DLSS)
+            g_state.config.backend = UpscalerBackend::FSR2;
         if (g_state.config.mode == DLSSMode::Native)
         {
             // The world capture/actor-shadow handoff still uses the paired
@@ -1806,6 +2020,27 @@ namespace ss2ngx
             NGXLog("Native shadow mode active; NGX initialization and evaluation disabled.");
             LogActiveSettings("NativeWorldReady");
             return true;
+        }
+        if (g_state.config.backend == UpscalerBackend::FSR2)
+        {
+            g_state.device = device; device->AddRef();
+            g_state.immediateContext = immediateContext; immediateContext->AddRef();
+            float ratio = 1.5f;
+            switch (g_state.config.mode)
+            {
+            case DLSSMode::DLAA: ratio = 1.0f; break;
+            case DLSSMode::Balanced: ratio = 1.7f; break;
+            case DLSSMode::Performance: ratio = 2.0f; break;
+            case DLSSMode::UltraPerformance: ratio = 3.0f; break;
+            default: break;
+            }
+            // Same truncation and ratios as ffxFsr2GetRenderResolutionFromQualityMode.
+            g_state.renderWidth = static_cast<uint32_t>(g_state.config.outputWidth / ratio);
+            g_state.renderHeight = static_cast<uint32_t>(g_state.config.outputHeight / ratio);
+            g_state.initialized = true;
+            if (!CreateDLSSFeature()) { Shutdown(); return false; }
+            LogActiveSettings("FSR2WorldReady");
+            return true; // No NGX initialization or NVIDIA availability query.
         }
         g_state.dataPath =
             GetNGXDataPath();
@@ -1826,11 +2061,18 @@ namespace ss2ngx
             NGXLog(ss.str());
         }
 
+        // NGX's own messages go to our log, so a feature that refuses its
+        // inputs (or faults) says why.
+        NVSDK_NGX_FeatureCommonInfo featureInfo{};
+        featureInfo.LoggingInfo.LoggingCallback = &NGXRuntimeLog;
+        featureInfo.LoggingInfo.MinimumLoggingLevel = NVSDK_NGX_LOGGING_LEVEL_ON;
+        featureInfo.LoggingInfo.DisableOtherLoggingSinks = false;
         NVSDK_NGX_Result result =
             NVSDK_NGX_D3D11_Init(
                 g_state.config.applicationId,
                 g_state.dataPath.c_str(),
-                device);
+                device,
+                &featureInfo);
 
         if (!NGXSuccess(
                 result,
@@ -1868,13 +2110,17 @@ namespace ss2ngx
         {
             NGXLog(
                 "Direct NGX initialized, but DLSS SR is not available.");
+            Shutdown();
             return false;
         }
 
         if (g_state.config.mode != DLSSMode::DLAA)
         {
             if (!QueryOptimalSettings())
+            {
+                Shutdown();
                 return false;
+            }
         }
         else
         {
@@ -1890,8 +2136,231 @@ namespace ss2ngx
         return CreateDLSSFeature();
     }
 
+    // DLSS needs an NVIDIA RTX card, a recent driver and nvngx_dlss.dll beside
+    // the game. When any of that is missing, FSR 2 takes over instead of the
+    // world going unrendered.
+    bool Initialize(
+        ID3D11Device* device,
+        ID3D11DeviceContext* immediateContext,
+        const Config& config)
+    {
+        if (InitializeBackend(device, immediateContext, config))
+            return true;
+        if (s_dlssFallback ||
+            g_state.config.backend != UpscalerBackend::DLSS ||
+            g_state.config.mode == DLSSMode::Native)
+            return false;
+        NGXLog("DLSS could not start on this PC (no RTX card, an old driver, or"
+            " nvngx_dlss.dll missing beside the game; see the lines above)."
+            " Using FSR instead.");
+        Shutdown();
+        s_dlssFallback = true;
+        return InitializeBackend(device, immediateContext, config);
+    }
+
+    bool Resize(
+        uint32_t outputWidth,
+        uint32_t outputHeight)
+    {
+        if (!g_state.initialized || !g_state.device || !g_state.immediateContext)
+            return false;
+        if (outputWidth < 640 || outputWidth > 16384 ||
+            outputHeight < 480 || outputHeight > 16384)
+            return false;
+        if (g_state.config.outputWidth == outputWidth &&
+            g_state.config.outputHeight == outputHeight &&
+            g_state.featureReady)
+            return true;
+
+        NGXLog("Resizing upscaler from " +
+            std::to_string(g_state.config.outputWidth) + "x" +
+            std::to_string(g_state.config.outputHeight) + " to " +
+            std::to_string(outputWidth) + "x" + std::to_string(outputHeight));
+
+        ss2nr::Shutdown();
+        ReleaseFeature();
+        ReleaseTextureResources();
+
+        g_state.config.outputWidth = outputWidth;
+        g_state.config.outputHeight = outputHeight;
+        g_state.config.outputFromSwapChain = true;
+        g_state.lastEvaluatedCameraFrame = UINT64_MAX;
+
+        if (g_state.config.mode == DLSSMode::Native)
+        {
+            g_state.renderWidth = outputWidth;
+            g_state.renderHeight = outputHeight;
+            g_state.featureReady = true;
+            LogActiveSettings("NativeWorldResized");
+            return true;
+        }
+
+        if (g_state.config.backend == UpscalerBackend::FSR2)
+        {
+            float ratio = 1.5f;
+            switch (g_state.config.mode)
+            {
+            case DLSSMode::DLAA: ratio = 1.0f; break;
+            case DLSSMode::Balanced: ratio = 1.7f; break;
+            case DLSSMode::Performance: ratio = 2.0f; break;
+            case DLSSMode::UltraPerformance: ratio = 3.0f; break;
+            default: break;
+            }
+            g_state.renderWidth = static_cast<uint32_t>(outputWidth / ratio);
+            g_state.renderHeight = static_cast<uint32_t>(outputHeight / ratio);
+            if (!CreateDLSSFeature()) return false;
+            LogActiveSettings("FSRResized");
+            return true;
+        }
+
+        // DLSS on same device: re-query optimal settings and recreate feature.
+        if (g_state.config.mode != DLSSMode::DLAA)
+        {
+            if (!QueryOptimalSettings())
+                return false;
+        }
+        else
+        {
+            g_state.renderWidth = outputWidth;
+            g_state.renderHeight = outputHeight;
+        }
+        if (!CreateDLSSFeature())
+            return false;
+        LogActiveSettings("DLSSResized");
+        return true;
+    }
+
+    bool ReloadUpscalingConfig(void (*beforeRebuild)())
+    {
+        if (!g_state.initialized || !g_state.device || !g_state.immediateContext)
+            return false;
+
+        // Preserve the swap-chain output dimensions so [Display] fallback values
+        // never override the live swap-chain resolution.
+        Config defaults = g_state.config;
+        Config next = LoadConfigFromIni(defaults);
+        if (s_dlssFallback && next.backend == UpscalerBackend::DLSS)
+            next.backend = UpscalerBackend::FSR2;
+
+        const bool modeChanged = next.mode != g_state.config.mode;
+        const bool backendChanged = next.backend != g_state.config.backend;
+        const bool fsrVerChanged = next.backend == UpscalerBackend::FSR2 &&
+            next.fsrVersion != g_state.config.fsrVersion;
+        const bool presetChanged = next.backend == UpscalerBackend::DLSS &&
+            next.mode != DLSSMode::Native &&
+            next.renderPreset != g_state.config.renderPreset;
+        const bool sharpnessChanged = next.backend == UpscalerBackend::FSR2 &&
+            std::fabs(next.fsr2Sharpness - g_state.config.fsr2Sharpness) > 0.0005f;
+
+        if (!modeChanged && !backendChanged && !fsrVerChanged &&
+            !presetChanged && !sharpnessChanged)
+            return false;
+
+        NGXLog("Hot-swapping upscaling from " + std::string(GetActiveModeName()) +
+            " -> Mode=" + GetModeName(next.mode) +
+            " Backend=" + (next.backend == UpscalerBackend::FSR2 ?
+                (next.fsrVersion >= 3 ? "FSR3" : "FSR2") : "DLSS") +
+            " Preset=" + GetRenderPresetName(next.renderPreset));
+
+        // Let ContextHook flush and release render-size targets before teardown.
+        if (beforeRebuild) beforeRebuild();
+
+        const bool sameActiveFSR = !backendChanged &&
+            g_state.config.backend == UpscalerBackend::FSR2 &&
+            g_state.config.mode != DLSSMode::Native &&
+            next.mode != DLSSMode::Native;
+        const bool sameActiveDLSS = !backendChanged &&
+            g_state.config.backend == UpscalerBackend::DLSS &&
+            g_state.config.mode != DLSSMode::Native &&
+            next.mode != DLSSMode::Native &&
+            g_state.capabilityParams != nullptr;
+
+        if (sameActiveFSR)
+        {
+            ss2nr::Shutdown();
+            ReleaseFeature();
+            ReleaseTextureResources();
+            g_state.config = next;
+            g_state.lastEvaluatedCameraFrame = UINT64_MAX;
+            float ratio = 1.5f;
+            switch (g_state.config.mode)
+            {
+            case DLSSMode::DLAA: ratio = 1.0f; break;
+            case DLSSMode::Balanced: ratio = 1.7f; break;
+            case DLSSMode::Performance: ratio = 2.0f; break;
+            case DLSSMode::UltraPerformance: ratio = 3.0f; break;
+            default: break;
+            }
+            g_state.renderWidth = static_cast<uint32_t>(g_state.config.outputWidth / ratio);
+            g_state.renderHeight = static_cast<uint32_t>(g_state.config.outputHeight / ratio);
+            if (CreateDLSSFeature())
+            {
+                LogActiveSettings("FSRHotSwap");
+                return true;
+            }
+        }
+        else if (sameActiveDLSS)
+        {
+            ss2nr::Shutdown();
+            ReleaseFeature();
+            ReleaseTextureResources();
+            g_state.config = next;
+            g_state.lastEvaluatedCameraFrame = UINT64_MAX;
+            bool ok = true;
+            if (g_state.config.mode != DLSSMode::DLAA)
+                ok = QueryOptimalSettings();
+            else
+            {
+                g_state.renderWidth = g_state.config.outputWidth;
+                g_state.renderHeight = g_state.config.outputHeight;
+            }
+            if (ok && CreateDLSSFeature())
+            {
+                LogActiveSettings("DLSSHotSwap");
+                return true;
+            }
+        }
+
+        // Switching to/from Native, across DLSS <-> FSR, or recovering from an
+        // in-place rebuild failure: re-initialize cleanly on the same device.
+        ID3D11Device* dev = g_state.device;
+        ID3D11DeviceContext* ctx = g_state.immediateContext;
+        dev->AddRef();
+        ctx->AddRef();
+        Shutdown();
+        Initialize(dev, ctx, next);
+        ctx->Release();
+        dev->Release();
+        return true;
+    }
+
     bool CreateDLSSFeature()
     {
+        if (g_state.config.backend == UpscalerBackend::FSR2 &&
+            g_state.config.mode != DLSSMode::Native)
+        {
+            if (!g_state.initialized || !g_state.device) return false;
+            ReleaseFeature();
+            ss2fsr2::Settings settings;
+            settings.sharpness = g_state.config.fsr2Sharpness;
+            settings.autoExposure = g_state.config.autoExposure;
+            settings.viewSpaceToMeters = g_state.config.fsr2ViewSpaceToMeters;
+            settings.version = g_state.config.fsrVersion;
+            {
+                std::wstring cache = GetModuleDirectory();
+                if (!cache.empty() && cache.back() != L'\\' && cache.back() != L'/') cache += L'\\';
+                settings.shaderCacheDirectory = cache + L"SS2ShaderCache";
+            }
+            settings.log = [](const char* text) { NGXLog(text ? text : ""); };
+            g_state.featureReady = ss2fsr2::Initialize(g_state.device,
+                g_state.renderWidth, g_state.renderHeight,
+                g_state.config.outputWidth, g_state.config.outputHeight, settings);
+            // Legacy availability API means selected temporal backend availability.
+            g_state.dlssAvailable = g_state.featureReady;
+            g_state.lastEvaluatedCameraFrame = UINT64_MAX;
+            if (!g_state.featureReady) NGXLog(std::string("[FSR] Setup failed: ") + ss2fsr2::Error());
+            return g_state.featureReady;
+        }
         if (g_state.config.mode == DLSSMode::Native)
             return g_state.initialized;
         if (!g_state.initialized ||
@@ -1914,6 +2383,8 @@ namespace ss2ngx
         {
             return false;
         }
+
+        ApplyRenderPreset(g_state.featureParams, g_state.config.renderPreset);
 
         const bool superResolution =
             g_state.config.mode != DLSSMode::DLAA;
@@ -1973,6 +2444,7 @@ namespace ss2ngx
             ss
                 << "EFFECTIVE NGX CREATE PARAMS"
                 << " Mode=" << GetModeName(g_state.config.mode)
+                << " RenderPresetHint=" << GetRenderPresetName(g_state.config.renderPreset)
                 << " PerfQuality="
                 << static_cast<int>(createParams.Feature.InPerfQualityValue)
                 << " Render="
@@ -2219,6 +2691,11 @@ namespace ss2ngx
         evalParams.pInMotionVectors =
             sourceMotion;
 
+        // Where the first-person weapon is and just was: DLSS favours the
+        // current frame there, so nothing of the weapon smears behind it.
+        evalParams.pInBiasCurrentColorMask =
+            GetUpscalerReactiveMask();
+
         evalParams.InRenderSubrectDimensions.Width =
             g_state.renderWidth;
 
@@ -2303,6 +2780,7 @@ namespace ss2ngx
             ss
                 << "ACTIVE DLSS EVAL"
                 << " Mode=" << GetModeName(g_state.config.mode)
+                << " RenderPresetHint=" << GetRenderPresetName(g_state.config.renderPreset)
                 << " Count="
                 << g_state.evaluateCount
                 << " CameraFrame="
@@ -2343,16 +2821,52 @@ namespace ss2ngx
         return true;
     }
 
-    bool EvaluateDLAA(
-        ID3D11DeviceContext* immediateContext)
+    static bool EvaluateFSR2(ID3D11DeviceContext* context)
     {
-        // Compatibility name retained so existing ContextHook code does not
-        // need a new exported bridge symbol. In this build it evaluates
-        // DLSS Quality Super Resolution.
-        return EvaluateActiveQualitySR(
-            immediateContext);
+        if (!context || context != g_state.immediateContext || !g_state.featureReady) return false;
+        ID3D11Texture2D* color = GetDLSSWorldColorTexture();
+        if (!color || !EnsureDirectSROutputTexture(color)) return false;
+        float projection[16]{}, view[16]{}, position[3]{};
+        uint64_t frame = 0, jitterFrame = 0;
+        const bool cameraReady = GetCurrentWorldCameraState(projection, view, position, &frame);
+        if (cameraReady && frame == g_state.lastEvaluatedCameraFrame) return true;
+        float jitterX = 0, jitterY = 0;
+        const bool jitterReady = GetCurrentWorldJitter(&jitterX, &jitterY, &jitterFrame) && jitterFrame == frame;
+        if (!jitterReady) jitterX = jitterY = 0;
+        const bool temporalReady = cameraReady && (jitterReady || !g_state.config.fsr2ProjectionJitter);
+        const bool reset = ss2fsr2::FrameDiscontinuity(g_state.lastEvaluatedCameraFrame, frame);
+        const bool ok = ss2fsr2::Dispatch(context, color, GetDLSSWorldDepthTexture(),
+            GetGeneratedCameraMotionTexture(), g_state.outputTexture,
+            temporalReady ? projection : nullptr, position, view, jitterX, jitterY, reset,
+            GetUpscalerReactiveMask());
+        const bool temporal = ss2fsr2::LastDispatchWasTemporal();
+        static bool lastTemporal = false;
+        ++g_state.evaluateCount;
+        if (g_state.evaluateCount <= 8 || g_state.evaluateCount % 600 == 0 || temporal != lastTemporal)
+            NGXLog(std::string("[FSR] Path=") + (temporal ? "Temporal" : "SpatialFallback") +
+                (temporal ? (ss2fsr2::ActiveVersion() >= 3 ? " Version=3.1" : " Version=2.2") : "") +
+                " Success=" + std::to_string(ok) + " Frame=" + std::to_string(frame) +
+                " Reason=" + ss2fsr2::Error());
+        lastTemporal = temporal;
+        if (ok && cameraReady) g_state.lastEvaluatedCameraFrame = frame;
+        return ok;
     }
 
+    bool EvaluateDLAA(ID3D11DeviceContext* immediateContext)
+    {
+        const uint64_t previousFrame = g_state.lastEvaluatedCameraFrame;
+        const bool ok = g_state.config.backend == UpscalerBackend::FSR2
+            ? EvaluateFSR2(immediateContext) : EvaluateActiveQualitySR(immediateContext);
+        if (ok)
+        {
+            const uint64_t frame = g_state.lastEvaluatedCameraFrame;
+            ss2nr::Process(immediateContext, g_state.outputTexture,
+                g_state.outputSRV,
+                GetWorldDepthSRV(), GetGeneratedCameraMotionSRV(), frame,
+                ss2fsr2::FrameDiscontinuity(previousFrame, frame));
+        }
+        return ok;
+    }
     ID3D11Texture2D* GetInputTexture()
     {
         return g_state.inputTexture;
@@ -2360,17 +2874,20 @@ namespace ss2ngx
 
     ID3D11Texture2D* GetOutputTexture()
     {
-        return g_state.outputTexture;
+        auto* neuralOutput = ss2nr::GetOutputTexture();
+        return neuralOutput ? neuralOutput : g_state.outputTexture;
     }
 
     ID3D11ShaderResourceView* GetOutputSRV()
     {
-        return g_state.outputSRV;
+        auto* neuralOutput = ss2nr::GetOutputSRV();
+        return neuralOutput ? neuralOutput : g_state.outputSRV;
     }
 
     ID3D11UnorderedAccessView* GetOutputUAV()
     {
-        return g_state.outputUAV;
+        auto* neuralOutput = ss2nr::GetOutputUAV();
+        return neuralOutput ? neuralOutput : g_state.outputUAV;
     }
 
 
@@ -2378,9 +2895,10 @@ namespace ss2ngx
         ID3D11DeviceContext* context,
         ID3D11Texture2D* destination)
     {
+        ID3D11Texture2D* output = GetOutputTexture();
         if (!context ||
             !destination ||
-            !g_state.outputTexture)
+            !output)
         {
             return false;
         }
@@ -2388,7 +2906,7 @@ namespace ss2ngx
         D3D11_TEXTURE2D_DESC src{};
         D3D11_TEXTURE2D_DESC dst{};
 
-        g_state.outputTexture->GetDesc(&src);
+        output->GetDesc(&src);
         destination->GetDesc(&dst);
 
         if (src.Width != dst.Width ||
@@ -2404,7 +2922,7 @@ namespace ss2ngx
 
         context->CopyResource(
             destination,
-            g_state.outputTexture);
+            output);
 
         return true;
     }
@@ -2426,6 +2944,7 @@ namespace ss2ngx
 
     void Shutdown()
     {
+        ss2nr::Shutdown();
         ReleaseFeature();
         ReleaseTextureResources();
         ReleaseDownsampleResources();
@@ -2447,6 +2966,7 @@ namespace ss2ngx
         }
 
         if (g_state.initialized &&
+            g_state.config.backend == UpscalerBackend::DLSS &&
             g_state.config.mode != DLSSMode::Native &&
             g_state.device)
         {
@@ -2485,3 +3005,5 @@ namespace ss2ngx
             "Direct NGX D3D11 bridge shutdown complete.");
     }
 }
+
+

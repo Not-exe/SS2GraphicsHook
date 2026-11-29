@@ -7,15 +7,31 @@
 struct MuzzleFlashShadowConfig
 {
     bool enabled = false;
-    unsigned triggerMode = 1, fireKey = 1, durationMs = 65, repeatMs = 120;
+    // 1 = fire key, 2 = constant test light, 3 = detect the weapon's own
+    // additive flash draw (no input polling).
+    unsigned triggerMode = 3, fireKey = 1, durationMs = 90, repeatMs = 120;
+    // Mode 3: an additive viewmodel draw present for longer than this is a
+    // steady glow, not a shot, and stops retriggering the flash.
+    unsigned sustainMs = 250;
+    // Mode 3: the weapon model must jump at least this far toward the
+    // camera in one frame (world units) to count as recoil from a shot.
+    float kickThreshold = 0.008f;
+    // Mode 1: only flash while the first-person weapon was drawn this frame.
+    bool requireWeapon = true;
     float right = 0.20f, up = -0.12f, forward = 0.60f;
-    float radius = 8.0f, strength = 0.75f, thickness = 0.12f, normalBias = 0.02f;
+    float radius = 16.0f, thickness = 0.0f, normalBias = 0.02f;
+    // Added light. The flash illuminates receivers; where the ray to the
+    // muzzle is blocked no light is added, which is what forms the shadow.
+    float intensity = 1.5f, color[3] = { 1.0f, 0.72f, 0.38f };
+    float albedoFloor = 0.05f;
+    // Optional extra darkening of blocked receivers, for builds where the
+    // game already adds its own unshadowed muzzle light. 0 = off.
+    float strength = 0.0f;
     unsigned steps = 32, debugView = 0;
 };
 
 // Reads current visible world depth. No history, CPU readback, or actor-map dependency.
-// The composite is a local shadow approximation over already-lit scene color;
-// it cannot isolate the game's muzzle-light contribution from ambient lighting.
+// The flash is an added point light at the muzzle with screen-space shadows.
 class MuzzleFlashShadows
 {
 public:
@@ -30,8 +46,10 @@ private:
         float light[3], radius;
         float strength, thickness, normalBias, pulse;
         UINT steps, debugView, maskWeapon, padding;
+        float color[3], intensity;
+        float albedoFloor, reserved[3];
     };
-    static_assert(sizeof(Constants) == 192, "MuzzleFlashShadows CB layout");
+    static_assert(sizeof(Constants) == 224, "MuzzleFlashShadows CB layout");
     ID3D11Device* device_ = nullptr;
     ID3D11DeviceContext* deferred_ = nullptr;
     ID3D11ComputeShader* shader_ = nullptr;
@@ -58,6 +76,8 @@ cbuffer FlashConstants : register(b0)
     float3 Light; float Radius;
     float Strength; float Thickness; float NormalBias; float Pulse;
     uint Steps; uint DebugView; uint MaskWeapon; uint Padding;
+    float3 FlashColor; float Intensity;
+    float AlbedoFloor; float3 Reserved;
 };
 bool ValidDepth(float d) { return d > 0.000001 && d < 0.999999; }
 float3 Reconstruct(int2 p, float d)
@@ -79,7 +99,7 @@ float3 NormalAt(int2 p, float3 center)
     float3 d = center - Neighbor(p - int2(0,1));
     float3 n = cross(dot(a,a) < dot(b,b) ? a : b, dot(c,c) < dot(d,d) ? c : d);
     float n2 = dot(n,n);
-    if (n2 < 1.e-10) return 0;
+    if (n2 < 1.e-20) return 0;
     n *= rsqrt(n2);
     return dot(n,-center) < 0 ? -n : n;
 }
@@ -101,9 +121,14 @@ float Occlusion(int2 pixel, float3 origin)
         if (!ValidDepth(z)) continue;
         float3 surface = Reconstruct(q,z);
         float gap = abs(ray.z) - abs(surface.z);
-        // Only a thin slab behind visible geometry counts. No unknown
-        // offscreen geometry or assumed infinitely thick foreground blockers.
-        if (gap > NormalBias && gap < Thickness) return 1;
+        // The muzzle sits close to the eye, so geometry that hides a ray
+        // point from the camera hides it from the flash as well: treat a
+        // visible surface in front of the ray as a blocker of any depth.
+        // The old thin-slab limit rejected exactly the useful case, a wall
+        // several units behind an enemy. Thickness > 0 restores a limit.
+        // The bias grows with distance to absorb per-pixel depth slope.
+        float bias = NormalBias + abs(ray.z) * 0.004;
+        if (gap > bias && (Thickness <= 0.0 || gap < Thickness)) return 1;
     }
     return 0;
 }
@@ -129,11 +154,19 @@ void Main(uint3 id : SV_DispatchThreadID)
     float blocked = Occlusion(p, receiver + normal * NormalBias);
     if (DebugView == 1)
     { Result[p] = float4(1.0 - blocked, 1.0 - blocked, 1.0 - blocked, color.a); return; }
+    // Surfaces facing away from the muzzle receive nothing. An unknown
+    // normal (silhouette pixel) is treated as facing the light.
+    float facing = dot(normal,normal) > 0.5 ?
+        saturate(dot(normal, normalize(Light - receiver))) : 1.0;
     // Preserve bright emissive surfaces, including any scene-space flash sprites.
     float peak = max(color.r, max(color.g,color.b));
     float protect = smoothstep(0.85,1.0,peak);
+    float lit = falloff * Pulse * facing * (1.0 - blocked) * (1 - protect);
+    // Scene color stands in for surface albedo; the floor keeps a flash
+    // visible on surfaces that are nearly black under the room lighting.
+    float3 added = FlashColor * Intensity * lit * (color.rgb + AlbedoFloor);
     float shadow = blocked * falloff * Pulse * Strength * (1 - protect);
-    Result[p] = float4(color.rgb * (1 - shadow), color.a);
+    Result[p] = float4(saturate(color.rgb * (1 - shadow) + added), color.a);
 }
 )MFLASH";
     }
@@ -141,7 +174,7 @@ public:
     MuzzleFlashShadows() = default;
     MuzzleFlashShadows(const MuzzleFlashShadows&) = delete;
     MuzzleFlashShadows& operator=(const MuzzleFlashShadows&) = delete;
-    ~MuzzleFlashShadows() { Shutdown(); }
+    ~MuzzleFlashShadows() { if (!SS2IsProcessTerminating()) Shutdown(); }
     void Shutdown()
     {
         DropImages(); Drop(constants_); Drop(shader_); Drop(deferred_); Drop(device_);
@@ -216,6 +249,8 @@ public:
         cb.radius = cfg.radius; cb.strength = cfg.strength; cb.thickness = cfg.thickness;
         cb.normalBias = cfg.normalBias; cb.pulse = pulse > 1.0f ? 1.0f : pulse;
         cb.steps = cfg.steps; cb.debugView = cfg.debugView; cb.maskWeapon = weapon ? 1u : 0u;
+        std::memcpy(cb.color,cfg.color,sizeof(cb.color));
+        cb.intensity = cfg.intensity; cb.albedoFloor = cfg.albedoFloor;
         deferred_->ClearState();
         D3D11_MAPPED_SUBRESOURCE mapped{};
         if (FAILED(deferred_->Map(constants_,0,D3D11_MAP_WRITE_DISCARD,0,&mapped)) || !mapped.pData)

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Source Files">
@@ -9,22 +9,26 @@
       <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
       <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
     </Filter>
+    <Filter Include="Source Files\ContextHook">
+      <UniqueIdentifier>{6B1E2C4A-3D5F-4E8A-9C21-7F0B5A9D3E61}</UniqueIdentifier>
+      <Extensions>inl</Extensions>
+    </Filter>
     <Filter Include="Resource Files">
       <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
       <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="framework.h">
+    <ClInclude Include="ActorMeshProfiles.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Proxy.h">
-      <Filter>Source Files</Filter>
-    </ClInclude>
-    <ClInclude Include="FactoryHook.h">
+    <ClInclude Include="ActorMotionBlur.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="SwapChainHook.h">
+    <ClInclude Include="ActorRoomLightAdapter.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ActorVelocity.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="ContextHook.h">
@@ -33,61 +37,40 @@
     <ClInclude Include="ContextHookExports.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="SS2NGXDLSSBridge.h">
+    <ClInclude Include="DarkMissionLights.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="bend_sss_cpu.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="bend_sss_gpu.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="HybridDynamicShadows.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="AnimatedDrawProbe.h">
+    <ClInclude Include="Debanding.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="DeviceHook.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="DrawIsolationProbe.h">
+    <ClInclude Include="FactoryHook.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="MutantLightProbe.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="MutantScreenShadows.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="ShaderLightProbe.h">
+    <ClInclude Include="framework.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="HookLogConfig.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="ItemScreenShadows.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="KexActorDrawIndex.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="KexObjectLightPathProbe.h">
+    <ClInclude Include="KexAnimLights.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="PPMCaptureConfig.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="ObjectIsolationProbe.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="ActorRoomLightAdapter.h">
+    <ClInclude Include="KexMaterialGlow.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="KexMutantDrawLights.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="ActorMeshProfiles.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="ScreenSpaceGI.h">
+    <ClInclude Include="MutantScreenShadows.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="MuzzleFlashPulse.h">
@@ -96,18 +79,153 @@
     <ClInclude Include="MuzzleFlashShadows.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="ActorOffscreenPoseProbe.h">
+    <ClInclude Include="ObjectBounds.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Debanding.h">
+    <ClInclude Include="Proxy.h">
       <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ScreenSpaceGI.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="SettingsOverlay.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="SmokeVolume.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="SS2FSR2Backend.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="SS2FSR2Math.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="SS2FSR3Upscaler.inl">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="SS2NGXDLSSBridge.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="SS2NeuralRendering.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="SurfaceDecalModels.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="SwapChainHook.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TranslucentLayer.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="VolumetricLight.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="WaterRefraction.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\Common.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\HookTypes.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\StallSampler.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\Profiling.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\WorldResources.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\RenderSizeWorld.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\TextureFiltering.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\Camera.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\CameraMotion.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\Shaders.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\LightmapFilter.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\MissionLights.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\NativeDepth.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\NativeScreenPhase.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\Viewmodel.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\NativeDepthReplay.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\Bloom.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\CharacterShadows.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\CreatureCapture.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\ItemShadows.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\WorldObservers.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\GlobalIllumination.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\MuzzleFlash.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\MotionBlur.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\Translucency.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\Smoke.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\Water.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\WetSurfaces.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\UpscalerGuides.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\Volumetric.inl">
+      <Filter>Source Files\ContextHook</Filter>
+    </ClInclude>
+    <ClInclude Include="ContextHook\Present.inl">
+      <Filter>Source Files\ContextHook</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="dllmain.cpp">
+    <ClCompile Include="ContextHook.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Proxy.cpp">
+    <ClCompile Include="DeviceHook.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="dllmain.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="DxgiExports.cpp">
@@ -116,16 +234,19 @@
     <ClCompile Include="FactoryHook.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="ContextHook.cpp">
+    <ClCompile Include="Proxy.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="SS2FSR2Backend.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="SS2NGXDLSSBridge.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="SwapChainHook.cpp">
+    <ClCompile Include="SS2NeuralRendering.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="DeviceHook.cpp">
+    <ClCompile Include="SwapChainHook.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
   </ItemGroup>
@@ -133,10 +254,8 @@
     <None Include="dxgi.def">
       <Filter>Source Files</Filter>
     </None>
-    <None Include="ENGINE_LIGHT_BRIDGE.md" />
-  </ItemGroup>
-  <ItemGroup>
-    <Text Include="HYBRID_CASTER_ADAPTER_EXAMPLE.cpp.txt" />
-    <Text Include="SHA256SUMS.txt" />
+    <None Include="SS2FSR2.props" />
+    <None Include="SS2DLSS.ini" />
+    <None Include="README.md" />
   </ItemGroup>
 </Project>

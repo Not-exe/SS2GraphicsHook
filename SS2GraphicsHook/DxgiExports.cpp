@@ -14,42 +14,24 @@
 
 static void Log(const std::string& message)
 {
-    if (!SS2HookLoggingEnabled()) return;
-    HMODULE self = nullptr;
-
-    GetModuleHandleExW(
-        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-        GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        reinterpret_cast<LPCWSTR>(&Log),
-        &self
-    );
-
-    wchar_t modulePath[MAX_PATH]{};
-
-    GetModuleFileNameW(
-        self,
-        modulePath,
-        MAX_PATH
-    );
-
-    std::wstring path = modulePath;
-
-    size_t slash = path.find_last_of(L"\\/");
-
-    if (slash != std::wstring::npos)
-        path.resize(slash + 1);
-
-    path += L"SS2GraphicsHook.log";
-
-    std::ofstream log(path, std::ios::app);
-
-    if (log)
-        log << message << std::endl;
-
-    OutputDebugStringA(
-        ("[SS2GraphicsHook] " + message + "\n").c_str()
-    );
+    SS2HookLog(message);
 }
+
+struct FactoryHookSuspendScope
+{
+    bool active = true;
+    FactoryHookSuspendScope() { FactorySuspendHooks(); }
+    void Finish(IUnknown* factory)
+    {
+        if (!active) return;
+        active = false;
+        FactoryResumeHooks(factory);
+    }
+    ~FactoryHookSuspendScope()
+    {
+        if (active) FactoryResumeHooks(nullptr);
+    }
+};
 
 using CreateDXGIFactory_t =
 HRESULT(WINAPI*)(
@@ -94,32 +76,35 @@ HRESULT WINAPI ProxyCreateDXGIFactory(
 
     Log("Calling real CreateDXGIFactory");
 
-    HRESULT hr = original(
-        riid,
-        ppFactory
-    );
-
-    Log(
-        "Real CreateDXGIFactory returned HRESULT = "
-        + std::to_string(
-            static_cast<unsigned long>(hr)
-        )
-    );
-
-    if (SUCCEEDED(hr) &&
-        ppFactory &&
-        *ppFactory)
+    HRESULT hr = E_FAIL;
     {
-        Log("Installing factory hook");
-
-        HookFactory(
-            reinterpret_cast<IUnknown*>(*ppFactory)
+        FactoryHookSuspendScope suspendFactory;
+        hr = original(
+            riid,
+            ppFactory
         );
+
+        Log(
+            "Real CreateDXGIFactory returned HRESULT = "
+            + std::to_string(
+                static_cast<unsigned long>(hr)
+            )
+        );
+
+        if (SUCCEEDED(hr) &&
+            ppFactory &&
+            *ppFactory)
+        {
+            Log("Installing factory hook");
+
+            suspendFactory.Finish(
+                reinterpret_cast<IUnknown*>(*ppFactory)
+            );
+        }
     }
 
     return hr;
 }
-#include <dxgi1_3.h>
 
 using CreateDXGIFactory1_t =
 HRESULT(WINAPI*)(
@@ -156,30 +141,34 @@ HRESULT WINAPI ProxyCreateDXGIFactory1(
         return E_FAIL;
     }
 
-    HRESULT hr = original(
-        riid,
-        ppFactory
-    );
-
-    Log(
-        "Real CreateDXGIFactory1 returned HRESULT = "
-        + std::to_string(
-            static_cast<unsigned long>(hr)
-        )
-    );
-
-    if (SUCCEEDED(hr) &&
-        ppFactory &&
-        *ppFactory)
+    HRESULT hr = E_FAIL;
     {
-        Log(
-            "Installing factory hook from "
-            "CreateDXGIFactory1"
+        FactoryHookSuspendScope suspendFactory;
+        hr = original(
+            riid,
+            ppFactory
         );
 
-        HookFactory(
-            reinterpret_cast<IUnknown*>(*ppFactory)
+        Log(
+            "Real CreateDXGIFactory1 returned HRESULT = "
+            + std::to_string(
+                static_cast<unsigned long>(hr)
+            )
         );
+
+        if (SUCCEEDED(hr) &&
+            ppFactory &&
+            *ppFactory)
+        {
+            Log(
+                "Installing factory hook from "
+                "CreateDXGIFactory1"
+            );
+
+            suspendFactory.Finish(
+                reinterpret_cast<IUnknown*>(*ppFactory)
+            );
+        }
     }
 
     return hr;
@@ -225,29 +214,77 @@ HRESULT WINAPI ProxyCreateDXGIFactory2(
 
     Log("Calling real CreateDXGIFactory2");
 
-    HRESULT hr = original(
-        Flags,
-        riid,
-        ppFactory
-    );
-
-    Log(
-        "Real CreateDXGIFactory2 returned HRESULT = "
-        + std::to_string(
-            static_cast<unsigned long>(hr)
-        )
-    );
-
-    if (SUCCEEDED(hr) &&
-        ppFactory &&
-        *ppFactory)
+    HRESULT hr = E_FAIL;
     {
-        Log("Installing factory hook from CreateDXGIFactory2");
-
-        HookFactory(
-            reinterpret_cast<IUnknown*>(*ppFactory)
+        FactoryHookSuspendScope suspendFactory;
+        hr = original(
+            Flags,
+            riid,
+            ppFactory
         );
+
+        Log(
+            "Real CreateDXGIFactory2 returned HRESULT = "
+            + std::to_string(
+                static_cast<unsigned long>(hr)
+            )
+        );
+
+        if (SUCCEEDED(hr) &&
+            ppFactory &&
+            *ppFactory)
+        {
+            Log("Installing factory hook from CreateDXGIFactory2");
+
+            suspendFactory.Finish(
+                reinterpret_cast<IUnknown*>(*ppFactory)
+            );
+        }
     }
 
     return hr;
+}
+
+using DXGIGetDebugInterface1_t =
+HRESULT(WINAPI*)(
+    UINT Flags,
+    REFIID riid,
+    void** pDebug
+    );
+
+extern "C"
+HRESULT WINAPI ProxyDXGIGetDebugInterface1(
+    UINT Flags,
+    REFIID riid,
+    void** pDebug)
+{
+    HMODULE dxgi = GetOriginalDxgi();
+    if (!dxgi) return E_FAIL;
+    auto original = reinterpret_cast<DXGIGetDebugInterface1_t>(
+        GetProcAddress(dxgi, "DXGIGetDebugInterface1"));
+    return original ? original(Flags, riid, pDebug) : E_NOINTERFACE;
+}
+
+using DXGIDeclareAdapterRemovalSupport_t = HRESULT(WINAPI*)();
+
+extern "C"
+HRESULT WINAPI ProxyDXGIDeclareAdapterRemovalSupport()
+{
+    HMODULE dxgi = GetOriginalDxgi();
+    if (!dxgi) return E_FAIL;
+    auto original = reinterpret_cast<DXGIDeclareAdapterRemovalSupport_t>(
+        GetProcAddress(dxgi, "DXGIDeclareAdapterRemovalSupport"));
+    return original ? original() : E_NOTIMPL;
+}
+
+using DXGIDisableVBlankVirtualization_t = HRESULT(WINAPI*)();
+
+extern "C"
+HRESULT WINAPI ProxyDXGIDisableVBlankVirtualization()
+{
+    HMODULE dxgi = GetOriginalDxgi();
+    if (!dxgi) return E_FAIL;
+    auto original = reinterpret_cast<DXGIDisableVBlankVirtualization_t>(
+        GetProcAddress(dxgi, "DXGIDisableVBlankVirtualization"));
+    return original ? original() : E_NOTIMPL;
 }

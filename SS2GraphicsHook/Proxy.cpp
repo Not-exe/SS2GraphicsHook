@@ -1,54 +1,27 @@
 #include "Proxy.h"
 
 #include <Windows.h>
+#include <atomic>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include "HookLogConfig.h"
 
-static HMODULE g_dxgi = nullptr;
+static std::atomic<HMODULE> g_dxgi{ nullptr };
+static std::mutex g_dxgiMutex;
 
 static void Log(const std::string& message)
 {
-    if (!SS2HookLoggingEnabled()) return;
-    HMODULE self = nullptr;
-
-    GetModuleHandleExW(
-        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-        GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        reinterpret_cast<LPCWSTR>(&Log),
-        &self
-    );
-
-    wchar_t modulePath[MAX_PATH]{};
-
-    GetModuleFileNameW(
-        self,
-        modulePath,
-        MAX_PATH
-    );
-
-    std::wstring path = modulePath;
-
-    size_t slash = path.find_last_of(L"\\/");
-
-    if (slash != std::wstring::npos)
-        path.resize(slash + 1);
-
-    path += L"SS2GraphicsHook.log";
-
-    std::ofstream log(path, std::ios::app);
-
-    if (log)
-        log << message << std::endl;
-
-    OutputDebugStringA(
-        ("[SS2GraphicsHook] " + message + "\n").c_str()
-    );
+    SS2HookLog(message);
 }
 
 bool LoadOriginalDxgi()
 {
-    if (g_dxgi)
+    if (g_dxgi.load(std::memory_order_acquire))
+        return true;
+
+    std::lock_guard<std::mutex> lock(g_dxgiMutex);
+    if (g_dxgi.load(std::memory_order_relaxed))
         return true;
 
     Log("LoadOriginalDxgi() entered");
@@ -71,9 +44,9 @@ bool LoadOriginalDxgi()
 
     Log("Attempting to load system dxgi.dll");
 
-    g_dxgi = LoadLibraryW(path.c_str());
+    HMODULE loaded = LoadLibraryW(path.c_str());
 
-    if (!g_dxgi)
+    if (!loaded)
     {
         DWORD error = GetLastError();
 
@@ -85,12 +58,13 @@ bool LoadOriginalDxgi()
         return false;
     }
 
+    g_dxgi.store(loaded, std::memory_order_release);
     Log("System dxgi.dll loaded successfully");
 
     wchar_t loadedPath[MAX_PATH]{};
 
     if (GetModuleFileNameW(
-        g_dxgi,
+        loaded,
         loadedPath,
         MAX_PATH))
     {
@@ -118,8 +92,12 @@ bool LoadOriginalDxgi()
 
 HMODULE GetOriginalDxgi()
 {
-    if (!g_dxgi)
+    HMODULE dxgi = g_dxgi.load(std::memory_order_acquire);
+    if (!dxgi)
+    {
         LoadOriginalDxgi();
+        dxgi = g_dxgi.load(std::memory_order_acquire);
+    }
 
-    return g_dxgi;
+    return dxgi;
 }

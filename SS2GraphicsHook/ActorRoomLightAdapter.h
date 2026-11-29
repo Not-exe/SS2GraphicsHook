@@ -35,9 +35,40 @@ inline void RecordDrawIndex(uint64_t frame, KexActorDrawIndex::BoundStatus statu
 {
     ++StatsFor(frame).drawIndex[static_cast<UINT>(status)];
 }
+// Rank an actor's lights by what reaches it instead of by fixture power.
+// Set from the INI ([ActorShadows] LightRanking); 0 restores raw ranking.
+static bool rankByDistance = true;
+// The lights each actor used last, so the choice does not flip between two
+// near-equal fixtures as the actor moves.
+struct LightMemory
+{
+    uint64_t key = 0, frame = 0;
+    UINT count = 0;
+    float position[2][3]{};
+};
+static LightMemory lightMemory[48]{};
+inline LightMemory* MemoryFor(uint64_t key, uint64_t frame)
+{
+    if (!key) return nullptr;
+    LightMemory* oldest = &lightMemory[0];
+    for (auto& entry : lightMemory)
+    {
+        if (entry.key == key)
+        {
+            // Stale memory belongs to whatever used this key before.
+            if (frame < entry.frame || frame - entry.frame > 120)
+                entry.count = 0;
+            return &entry;
+        }
+        if (entry.frame < oldest->frame) oldest = &entry;
+    }
+    *oldest = LightMemory{};
+    oldest->key = key;
+    return oldest;
+}
 inline bool AssignForId(MutantScreenShadows& shadows,
     ID3D11DeviceContext* context, uint64_t frame, UINT actorId,
-    AssignmentReport* report = nullptr)
+    AssignmentReport* report = nullptr, uint64_t memoryKey = 0)
 {
     if (actorId == 0) return false;
     uint32_t drawIndex = UINT32_MAX;
@@ -52,9 +83,29 @@ inline bool AssignForId(MutantScreenShadows& shadows,
         return shadows.HoldActorPoint(frame, actorId);
     KexMutantDrawLights::LightFailure detail{};
     KexMutantDrawLights::BindingInfo binding{};
+    // The actor's world position, from the same per-draw matrix the item
+    // shadows use. An untransformed record (origin) means the mesh is posed
+    // some other way; rank by fixture power as before in that case.
+    float center[3]{};
+    bool haveCenter = rankByDistance &&
+        KexMutantDrawLights::GetBoundTranslation(context, frame, drawIndex,
+            center);
+    if (haveCenter && std::fabs(center[0]) + std::fabs(center[1]) +
+            std::fabs(center[2]) < 0.001f) haveCenter = false;
+    LightMemory* memory = haveCenter ? MemoryFor(memoryKey, frame) : nullptr;
     const auto result = KexMutantDrawLights::GetBoundLightsStatus(
         context, frame, drawIndex, sources, &sourceCount, &detail,
-        &binding, &otherBrightness);
+        &binding, &otherBrightness, haveCenter ? center : nullptr,
+        memory && memory->count ? memory->position : nullptr,
+        memory ? memory->count : 0u);
+    if (memory && result == KexMutantDrawLights::LightStatus::Point)
+    {
+        memory->frame = frame;
+        memory->count = sourceCount < 2u ? sourceCount : 2u;
+        for (UINT i = 0; i < memory->count; ++i)
+            std::memcpy(memory->position[i], sources[i].position,
+                sizeof(memory->position[i]));
+    }
     if (report)
     {
         report->lightStatus = static_cast<UINT>(result);
@@ -98,6 +149,6 @@ inline bool AssignForKey(MutantScreenShadows& shadows,
     AssignmentReport* report = nullptr)
 {
     return AssignForId(shadows, context, frame,
-        shadows.ActorIdForKey(frame, actorKey), report);
+        shadows.ActorIdForKey(frame, actorKey), report, actorKey);
 }
 } // namespace ActorRoomLightAdapter

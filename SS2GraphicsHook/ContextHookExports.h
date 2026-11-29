@@ -27,8 +27,6 @@ bool GetPreviousWorldCameraState(
     float outCameraPos[3],
     uint64_t* outFrame);
 
-bool IsWorldFrameReadyForStreamline();
-
 // Current per-frame projection jitter.
 // Returned in DLSS render-resolution pixel units for NGX InJitterOffsetX/Y.
 bool GetCurrentWorldJitter(
@@ -36,44 +34,19 @@ bool GetCurrentWorldJitter(
     float* outJitterY,
     uint64_t* outFrame);
 
-
 // Active DLSS render-resolution world resources.
 // Borrowed pointers owned by ContextHook.cpp. Do not Release().
 ID3D11Texture2D* GetDLSSWorldColorTexture();
-ID3D11ShaderResourceView* GetDLSSWorldColorSRV();
 ID3D11Texture2D* GetDLSSWorldDepthTexture();
-ID3D11ShaderResourceView* GetDLSSWorldDepthSRV();
 
-// R8_UINT mask produced by the mutant shadow capture: 0 means no confirmed
-// actor, and N+1 represents KEX DarkNewParams.nDrawIndex N. Borrowed pointer;
-// valid only for the returned world frame and until device reset/resize.
-ID3D11ShaderResourceView* GetMutantActorIdSRV(uint64_t* outFrame);
+// Render-size R8 mask of where the first-person weapon is and just was, for
+// the upscaler to favour the current frame there (DLSS bias-current-colour,
+// FSR 2 reactive). Null when there is none this frame.
+ID3D11Texture2D* GetUpscalerReactiveMask();
 
+// The swap chain's back buffer, registered at every Present.
+void RegisterSwapchainBuffer(ID3D11Texture2D* buffer);
 
-// Registers the exact swap-chain buffer, owning a separate COM reference internally.
-void PresentTraceRegisterSwapchainBuffer(ID3D11Texture2D* buffer, uint64_t present);
+// The hook's work at Present (settings menu, debanding, resolution check).
+void ContextHookOnPresent(IDXGISwapChain* chain,uint64_t nextFrame);
 
-// Read-only V12 manual F9 post-draw capture: called before frame counter updates at Present.
-void ContextHookV11OnPresent(IDXGISwapChain* chain,uint64_t nextFrame);
-
-// Optional hybrid dynamic shadow caster adapter. Call on the render thread
-// each world frame before the world->post handoff. The VB must contain posed
-// float3 POSITION at byte 0; world is a row-major row-vector matrix. The
-// hook AddRefs the buffers until the next frame. Do not submit static meshes
-// or the first-person weapon. Submission alone does not identify actors.
-extern "C" __declspec(dllexport) BOOL STDMETHODCALLTYPE SS2HybridSubmitCaster(
-    ID3D11Buffer* posedVertices, UINT stride, UINT vertexOffset,
-    ID3D11Buffer* indices, DXGI_FORMAT indexFormat,
-    UINT indexCount, UINT startIndex, INT baseVertex,
-    const float world[16]);
-
-// Optional engine-side bridge. Call on the render thread during each world
-// frame, before the world->post handoff. Forward at most eight world-space
-// lights selected by the engine for visible dynamic actors. lightId must stay
-// stable for the lifetime of a fixture. position uses the same world units
-// and handedness as GetCurrentWorldCameraState. brightness is positive and
-// range is a finite positive radius in world units. Repeated IDs update the
-// light within the current frame. An absent feed retains the fixed direction
-// fallback in [MutantShadows]. No engine address or layout is assumed here.
-extern "C" __declspec(dllexport) BOOL STDMETHODCALLTYPE SS2ShadowSubmitWorldLight(
-    uint32_t lightId, const float position[3], float brightness, float range);

@@ -150,7 +150,7 @@ public:
     Debanding()=default;
     Debanding(const Debanding&)=delete;
     Debanding& operator=(const Debanding&)=delete;
-    ~Debanding(){Shutdown();}
+    ~Debanding(){if(!SS2IsProcessTerminating())Shutdown();}
     void Shutdown(){DropImages();Drop(cb_);Drop(raster_);Drop(vs_);Drop(ps_);Drop(deferred_);Drop(device_);}
     const char* Error()const{return error_;}
     bool Execute(ID3D11DeviceContext* ctx,ID3D11Texture2D* target,const DebandingConfig& cfg,CompileFn compile,ExecuteFn execute)

@@ -1,0 +1,158 @@
+--- amd/ffx_fsr2_dx11.cpp
++++ ss2/ffx_fsr2_dx11.cpp
+@@ -148,9 +148,7 @@
+         char errA[256];
+         size_t returnSize;
+         wcstombs_s(&returnSize, errA, 255, errorMessage, 255);
+-#ifdef _DEBUG
+-        int32_t msgboxID = MessageBoxW(NULL, errorMessage, L"Error", MB_OK);
+-#endif
++        // The host catches this exception and logs only when logging is enabled.
+         throw 1;
+     }
+ }
+@@ -232,6 +230,8 @@
+             return DXGI_FORMAT_R16G16B16A16_UNORM;
+         case(FFX_SURFACE_FORMAT_R32G32_FLOAT):
+             return DXGI_FORMAT_R32G32_FLOAT;
++        case(FFX_SURFACE_FORMAT_R32_FLOAT):
++            return DXGI_FORMAT_R32_FLOAT;
+         case(FFX_SURFACE_FORMAT_R32_UINT):
+             return DXGI_FORMAT_R32_UINT;
+         case(FFX_SURFACE_FORMAT_R8G8B8A8_TYPELESS):
+@@ -287,6 +287,10 @@
+             return FFX_SURFACE_FORMAT_R16G16B16A16_UNORM;
+         case(DXGI_FORMAT_R32G32_FLOAT):
+             return FFX_SURFACE_FORMAT_R32G32_FLOAT;
++        case(DXGI_FORMAT_R32_TYPELESS):
++        case(DXGI_FORMAT_D32_FLOAT):
++        case(DXGI_FORMAT_R32_FLOAT):
++            return FFX_SURFACE_FORMAT_R32_FLOAT;
+         case(DXGI_FORMAT_R32_UINT):
+             return FFX_SURFACE_FORMAT_R32_UINT;
+         case(DXGI_FORMAT_R8G8B8A8_TYPELESS):
+@@ -571,11 +575,12 @@
+     FFX_ASSERT(NULL != deviceCapabilities);
+     FFX_ASSERT(NULL != dx11Device);
+ 
+-    // check if we have 16bit floating point.
++    *deviceCapabilities = {};
++    // check compute-stage minimum precision support.
+     D3D11_FEATURE_DATA_SHADER_MIN_PRECISION_SUPPORT minPrecision = {};
+     if (SUCCEEDED(dx11Device->CheckFeatureSupport(D3D11_FEATURE_SHADER_MIN_PRECISION_SUPPORT, &minPrecision, sizeof(minPrecision)))) {
+ 
+-        deviceCapabilities->fp16Supported = !!(minPrecision.PixelShaderMinPrecision & D3D11_SHADER_MIN_PRECISION_16_BIT);
++        deviceCapabilities->fp16Supported = !!(minPrecision.AllOtherShaderMinPrecision & D3D11_SHADER_MIN_PRECISION_16_BIT);
+     }
+ 
+     return FFX_OK;
+@@ -634,8 +639,8 @@
+         D3D11_FLOAT32_MAX,
+     };
+ 
+-    dx11Device->CreateSamplerState(&pointClampSamplerDesc, &backendContext->pointClampSampler);
+-    dx11Device->CreateSamplerState(&linearClampSamplerDesc, &backendContext->linearClampSampler);
++    TIF(dx11Device->CreateSamplerState(&pointClampSamplerDesc, &backendContext->pointClampSampler));
++    TIF(dx11Device->CreateSamplerState(&linearClampSamplerDesc, &backendContext->linearClampSampler));
+ 
+     for (auto i = 0; i < FSR2_MAX_RESOURCE_COUNT; ++i)
+     {
+@@ -743,7 +748,7 @@
+         {
+             case FFX_RESOURCE_TYPE_BUFFER:
+                 ID3D11Buffer* bufferPtr;
+-                D3D11_BUFFER_DESC bufDesc;
++                D3D11_BUFFER_DESC bufDesc{};
+                 bufDesc.ByteWidth = (createResourceDescription->resourceDescription.width + 15) & (~0x0F);    // up to multiples of 16
+                 bufDesc.Usage = D3D11_USAGE_DYNAMIC;
+                 bufDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER | ffxGetDX11BindFlags(createResourceDescription->usage);
+@@ -904,7 +909,8 @@
+     BackendContext_DX11* backendContext = (BackendContext_DX11*)backendInterface->scratchBuffer;
+     ID3D11Device* dx11Device = backendContext->device;
+ 
+-    Pipeline_DX11* pipeline = new Pipeline_DX11;
++    Pipeline_DX11* pipeline = new Pipeline_DX11{};
++    outPipeline->pipeline = pipeline; // Make partial construction releasable.
+ 
+     FFX_ASSERT(pipelineDescription->rootConstantBufferCount <= FFX_MAX_NUM_CONST_BUFFERS);
+     size_t rootConstantsSize = pipelineDescription->rootConstantBufferCount;
+@@ -917,7 +923,7 @@
+     D3D11_FEATURE_DATA_SHADER_MIN_PRECISION_SUPPORT minPrecision = {};
+     if (SUCCEEDED(dx11Device->CheckFeatureSupport(D3D11_FEATURE_SHADER_MIN_PRECISION_SUPPORT, &minPrecision, sizeof(minPrecision)))) {
+ 
+-        supportedFP16 = !!(minPrecision.PixelShaderMinPrecision & D3D11_SHADER_MIN_PRECISION_16_BIT);
++        supportedFP16 = !!(minPrecision.AllOtherShaderMinPrecision & D3D11_SHADER_MIN_PRECISION_16_BIT);
+     }
+ 
+     // work out what permutation to load.
+@@ -931,17 +937,14 @@
+     //flags |= (canForceWave64) ? FSR2_SHADER_PERMUTATION_FORCE_WAVE64 : 0;
+     flags |= (supportedFP16 && (pass != FFX_FSR2_PASS_RCAS)) ? FSR2_SHADER_PERMUTATION_ALLOW_FP16 : 0;
+ 
+-    ID3D11ComputeShader* shader = nullptr;
+     Fsr2ShaderBlobDX11 shaderBlob = fsr2GetPermutationBlobByIndexDX11(pass, flags);
+-    FFX_ASSERT(shaderBlob.data && shaderBlob.size);
++    if (!shaderBlob.data || !shaderBlob.size) TIF(E_FAIL);
+ 
+     if (shaderBlob.data)
+     {
+-        HRESULT hr = dx11Device->CreateComputeShader(shaderBlob.data, shaderBlob.size, NULL, &shader);
+-        FFX_ASSERT(hr == S_OK);
+-    }
+-
+-    pipeline->shader = shader;
++        TIF(dx11Device->CreateComputeShader(shaderBlob.data, shaderBlob.size, NULL, &pipeline->shader));
++    }
++
+     outPipeline->pipeline = pipeline;
+ 
+     // populate the pass.
+@@ -1031,10 +1034,11 @@
+     for (uint32_t currentRootConstantIndex = 0; currentRootConstantIndex < job->computeJobDescriptor.pipeline.constCount; ++currentRootConstantIndex)
+     {
+         int currentCbSlotIndex = job->computeJobDescriptor.pipeline.cbResourceBindings[currentRootConstantIndex].slotIndex;
++        if (backendContext->nextConstantBuffer >= FSR2_MAX_RESOURCE_COUNT) TIF(E_FAIL);
+ 
+         if (backendContext->constantBuffers[backendContext->nextConstantBuffer] == nullptr)
+         {
+-            D3D11_BUFFER_DESC bufDesc;
++            D3D11_BUFFER_DESC bufDesc{};
+             bufDesc.ByteWidth = FFX_MAX_CONST_SIZE * sizeof(uint32_t);
+             bufDesc.Usage = D3D11_USAGE_DYNAMIC;
+             bufDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+@@ -1045,10 +1049,10 @@
+ 
+         D3D11_MAPPED_SUBRESOURCE mapped;
+         TIF(dx11DeviceContext->Map(backendContext->constantBuffers[backendContext->nextConstantBuffer], 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+-        memcpy(mapped.pData, job->computeJobDescriptor.cbs[currentCbSlotIndex].data, job->computeJobDescriptor.cbs[currentCbSlotIndex].uint32Size * sizeof(uint32_t));
++        memcpy(mapped.pData, job->computeJobDescriptor.cbs[currentRootConstantIndex].data, job->computeJobDescriptor.cbs[currentRootConstantIndex].uint32Size * sizeof(uint32_t));
+         dx11DeviceContext->Unmap(backendContext->constantBuffers[backendContext->nextConstantBuffer], 0);
+ 
+-        dx11DeviceContext->CSSetConstantBuffers(currentRootConstantIndex, 1, &backendContext->constantBuffers[backendContext->nextConstantBuffer]);
++        dx11DeviceContext->CSSetConstantBuffers(currentCbSlotIndex, 1, &backendContext->constantBuffers[backendContext->nextConstantBuffer]);
+ 
+         backendContext->nextConstantBuffer++;
+     }
+@@ -1078,7 +1082,8 @@
+     // unbind constant buffers
+     for (uint32_t currentRootConstantIndex = 0; currentRootConstantIndex < job->computeJobDescriptor.pipeline.constCount; ++currentRootConstantIndex)
+     {
+-        dx11DeviceContext->CSSetConstantBuffers(currentRootConstantIndex, 1, &nullCB);
++        const uint32_t slot = job->computeJobDescriptor.pipeline.cbResourceBindings[currentRootConstantIndex].slotIndex;
++        dx11DeviceContext->CSSetConstantBuffers(slot, 1, &nullCB);
+     }
+ 
+     return FFX_OK;
+@@ -1191,7 +1196,8 @@
+         }
+ 
+         delete pipeline_dx11;
+-    }
+-
+-    return FFX_OK;
+-}
++        pipeline->pipeline = nullptr;
++    }
++
++    return FFX_OK;
++}
