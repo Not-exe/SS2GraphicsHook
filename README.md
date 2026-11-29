@@ -1,6 +1,6 @@
 # SS2GraphicsHook
 
-Direct3D 11 graphics hook (`dxgi.dll`) for **System Shock 2: 25th Anniversary Remaster** (KEX Engine, Windows x64). It adds real-time shadows, corridor specular, water refraction, lightmap smoothing, and other visual enhancements, with built-in **AMD FSR 3.1** (plus FSR 2.2 fallback) and optional **NVIDIA DLSS** temporal upscaling. Press **F11** in-game to open the live settings menu.
+Direct3D 11 graphics hook (`dxgi.dll`) for **System Shock 2: 25th Anniversary Remaster** . It adds real-time  character and prop shadows, water refraction, lightmap smoothing, and other visual enhancements, with built-in **AMD FSR 3.1** (plus FSR 2.2 fallback) and optional **NVIDIA DLSS** temporal upscaling. Press **F11** in-game to open the live settings menu.  Goal was to get the game to look similar to the opening cutscene the anniversary remaster has.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ Direct3D 11 graphics hook (`dxgi.dll`) for **System Shock 2: 25th Anniversary Re
 3. Keep the included documentation and license files with the mod.
 4. Launch the game and press **F11** to adjust settings.
 
-On an update, back up your existing `SS2DLSS.ini` before replacing it with the release defaults ([SS2GraphicsHook/SS2DLSS.ini](SS2GraphicsHook/SS2DLSS.ini)). If no INI is present at launch, the hook generates a compact fallback INI.
+On an update, back up your existing `SS2DLSS.ini` before replacing it with the release defaults ([SS2GraphicsHook/SS2DLSS.ini](SS2GraphicsHook/SS2DLSS.ini)). If no INI is present at launch, the hook generates a compact fallback INI. It is recommended to delete the SS2ShaderCache folder in your game directory when updating the version.
 
 > **No NVIDIA runtime DLLs are included in this repository or its releases.**
 > For optional ordinary DLSS, download `nvngx_dlss.dll` from the [official NVIDIA DLSS SDK](https://github.com/NVIDIA/DLSS/releases) (Windows x64 `rel` runtime) and place it beside `dxgi.dll`, then switch to DLSS in **F11**. If DLSS cannot initialize, the hook automatically falls back to FSR.
@@ -28,7 +28,7 @@ Other graphics injectors may also use `dxgi.dll`. Automatic chaining with other 
 
 ## Defaults and controls
 
-Release defaults use **FSR 3.1 Quality** with automatic negative mip-LOD bias and 16× anisotropic filtering, automatic output-resolution detection, Catmull-Rom lightmap filtering, dynamic light specular & corridor sheen, and no fixed frame cap. DLSS 5, diagnostic logs, water-surface logging, and capture modes default to off.
+Defaults use **FSR 3.1 Quality** with automatic negative mip-LOD bias and 16× anisotropic filtering, automatic output-resolution detection, Catmull-Rom lightmap filtering, dynamic light specular & corridor sheen, and no fixed frame cap. DLSS 5, diagnostic logs, water-surface logging, and capture modes default to off.
 
 Water uses shared translucency-layer colour/depth capture (`[Water] SharedCapture=1`) by default, reusing `TranslucentLayer`'s surface colour and depth targets to avoid redundant water draw replays. Levels with no water cells bypass water capture and refraction automatically. Set `SharedCapture=0` to fall back to independent capture if needed.
 
@@ -77,6 +77,7 @@ DLSS 5 neural rendering is **disabled by default**, and its F11 section stays hi
 - Target hardware: **NVIDIA RTX 50 Series** with a compatible user-supplied runtime (such as 310.8.0.0 or NVIDIA-signed 310.9.16.0 from [NVIDIA's official RTX Remix releases](https://github.com/NVIDIAGameWorks/rtx-remix/releases)).
 - Runs at output resolution after DLSS/FSR temporal reconstruction and before the weapon layer, KEX post-processing, and HUD. `Native` mode bypasses this stage.
 - This is a community integration adapted from [dlssnr-studio](https://github.com/kks3800/dlssnr-studio), not an official public DLSS 5 SDK integration. Initialization or evaluation errors disable it for the session while preserving ordinary upscaling.
+- It is very performance heavy, taking a rtx 5070 from 120 fps  down to 40 fps.
 
 ## Building from source
 
@@ -124,6 +125,7 @@ DLSS 5 neural rendering is **disabled by default**, and its F11 section stays hi
 - **FSR 3.1 first launch**: shaders compile and cache into `SS2ShaderCache` on first use, so the initial load can take slightly longer.
 - **Diagnostics**: logs are off by default. Set `[Logging] SS2GraphicsHook=1` in `SS2DLSS.ini` to generate `SS2GraphicsHook.log` (`HitchLog=1` → `SS2Hitch.log`, `GpuProfile=1` → `SS2GpuProfile.log`), reproduce the issue, and turn logging back off afterwards.
 - **Isolating hook vs base game**: close the game and temporarily move `dxgi.dll` out of the game folder to compare.
+- **Shadows disappearing when character is offscreen, I havn't figured out a way to track the character's pose and movement offscreen
 
 ## Uninstall
 
